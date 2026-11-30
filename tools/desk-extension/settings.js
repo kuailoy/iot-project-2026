@@ -1,13 +1,10 @@
 // Settings shared by background.js and the extension's window (options.html).
-// The display address is used until another one is saved in the window.
+// An empty display address means: find the display on the network (discover.js).
 
-const DEFAULTS = { device: "10.214.33.156", org: "", minutes: 5 };
+const DEFAULTS = { device: "", org: "", minutes: 5 };
 
-// An empty saved address means the default one
 async function getSettings() {
-  const settings = await chrome.storage.sync.get(DEFAULTS);
-  settings.device = settings.device || DEFAULTS.device;
-  return settings;
+  return chrome.storage.sync.get(DEFAULTS);
 }
 
 // What was sent last, or why it wasn't, per feature ("claude", "music")

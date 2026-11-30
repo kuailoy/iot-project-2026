@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include <Arduino.h>
 #include <DNSServer.h>
 #include <WebServer.h>
@@ -78,6 +80,8 @@ public:
     // What YouTube Music plays, sent by the browser extension (POST /music).
     // True once per new message.
     bool takeNowPlaying(NowPlaying& song);
+    // A new album cover (POST /cover), or nullptr; once per cover
+    std::unique_ptr<Cover> takeCover() { return std::move(receivedCover); }
 
     // Call often from loop()
     void loop();
@@ -117,6 +121,9 @@ private:
     unsigned long claudeAtMs = 0;   // When the last numbers came, 0 = never
     NowPlaying nowPlaying;
     bool nowPlayingReceived = false;
+    std::unique_ptr<Cover> receivedCover;
+    String coverTitle;   // Song of the last cover, so /music can say if it is needed
+    String coverArtist;
 
     // City search (see takeCitySearch)
     String cityQuery;              // What the page asks for now
@@ -189,6 +196,8 @@ private:
     void handleClaude();
     void handleExtensionPreflight();  // CORS question before /claude and /music
     void handleMusic();
+    void handleCover();
+    void handleHello();     // GET /hello: "I am the desk display", for the extension's search
     void allowExtension();  // CORS headers for the Chrome extensions only
     bool requireJson();     // false (and an answer sent) if the body is not JSON
     // Network list and password fields, shared by setup and the Wi-Fi page

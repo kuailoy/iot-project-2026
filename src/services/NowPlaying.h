@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 
+#include "../app/AppData.h"
+
 // What YouTube Music plays in the user's browser, as sent to
 // http://desk.lan/music by the extension in tools/desk-extension:
 //   {"title": "Fourth of July", "artist": "Sufjan Stevens", "album": "Carrie & Lowell",
@@ -21,3 +23,20 @@ struct NowPlaying {
 
 // false if the text is not in the format above
 bool parseNowPlaying(const char* json, NowPlaying& out);
+
+// The album cover of a song, sent by the extension before the song itself
+// (POST /cover), so the Music page is drawn once, with the cover:
+//   {"title": "...", "artist": "...", "size": 200, "bits": "<base64>"}
+// The extension already cut it square, scaled it to MUSIC_COVER_SIZE and
+// dithered it to black and white: `bits` are the rows top to bottom,
+// 8 pixels per byte, highest bit first, 1 = black. Title and artist say which
+// song it belongs to (converted like in NowPlaying, so they compare equal).
+struct Cover {
+    char title[64] = "";
+    char artist[48] = "";
+    uint8_t bits[MUSIC_COVER_BYTES] = {};
+};
+
+// false if the text is not in that format (wrong size, broken base64...).
+// The Cover is 5 KB: keep it on the heap, not on the loop's stack.
+bool parseCover(const char* json, Cover& out);

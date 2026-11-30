@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdio.h>
+#include <string.h>
 
 #include "AppData.h"
 
@@ -15,6 +16,12 @@ namespace MusicData {
 inline bool active(const AppData& data) {
     return data.musicValid && data.musicOpen && data.musicTitle[0] != '\0' &&
            data.epoch - data.musicUpdated <= MUSIC_STALE_S;
+}
+
+// The cover that came belongs to the current song
+inline bool hasCover(const AppData& data) {
+    return data.musicCoverValid && strcmp(data.musicCoverTitle, data.musicTitle) == 0 &&
+           strcmp(data.musicCoverArtist, data.musicArtist) == 0;
 }
 
 // A song was seen before: shown as "last played" while nothing is active

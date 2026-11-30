@@ -145,6 +145,7 @@ void applyWidgets();
 void applySettingsChanges();
 void applyClaudeUsage(const ClaudeUsage& usage);
 void applyNowPlaying(const NowPlaying& song);
+void applyCover(const Cover& cover);
 void fillSettingsPage();
 
 // FIRST_SETUP=1: the first start after the upload only turns the device off
@@ -503,6 +504,26 @@ void applyNowPlaying(const NowPlaying& song) {
     }
 }
 
+// A song's album cover: kept until the next one. Usually it comes just before
+// its song, so the Music page is drawn once with it; redraw only if it is
+// for the song shown now.
+void applyCover(const Cover& cover) {
+    bool same = appData.musicCoverValid && strcmp(appData.musicCoverTitle, cover.title) == 0 &&
+                strcmp(appData.musicCoverArtist, cover.artist) == 0 &&
+                memcmp(appData.musicCover, cover.bits, sizeof(appData.musicCover)) == 0;
+    if (same) {
+        return;  // Sent again (e.g. the extension restarted): no new E-Ink refresh
+    }
+    appData.musicCoverValid = true;
+    strlcpy(appData.musicCoverTitle, cover.title, sizeof(appData.musicCoverTitle));
+    strlcpy(appData.musicCoverArtist, cover.artist, sizeof(appData.musicCoverArtist));
+    memcpy(appData.musicCover, cover.bits, sizeof(appData.musicCover));
+    Serial.printf("Music: cover for %s - %s\n", cover.artist, cover.title);
+    if (MusicData::active(appData) && MusicData::hasCover(appData)) {
+        ui.requestRedraw();
+    }
+}
+
 // Apply what was changed on the settings page (already saved)
 void applySettingsChanges() {
     if (portal.takeWidgetsChanged()) {
@@ -533,6 +554,10 @@ void applySettingsChanges() {
     ClaudeUsage usage;
     if (portal.takeClaudeUsage(usage)) {
         applyClaudeUsage(usage);
+    }
+    std::unique_ptr<Cover> cover = portal.takeCover();
+    if (cover) {
+        applyCover(*cover);
     }
     NowPlaying song;
     if (portal.takeNowPlaying(song)) {

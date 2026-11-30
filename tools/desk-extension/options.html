@@ -23,16 +23,21 @@
   <h1>Desk display</h1>
 
   <label for="device">Display address</label>
-  <input id="device">
-  <div class="hint">desk.lan, or the IP shown on the display (Menu &rarr; Settings).</div>
+  <input id="device" placeholder="Found automatically">
+  <div class="hint">Leave empty: the extension finds the display on this Wi-Fi by itself.
+    Or type the IP shown on the display (Menu &rarr; Settings).</div>
+  <div class="buttons"><button id="find" class="second">Find the display</button></div>
+  <div class="status" id="found-status"></div>
 
   <h2>Claude usage</h2>
   <div class="hint">For the Claude widget: your plan's session and weekly limit.</div>
 
   <label for="org">Organization ID</label>
-  <input id="org" placeholder="db919c62-...">
-  <div class="hint">From claude.ai/settings/usage: DevTools &rarr; Network &rarr;
-    the request <code>/api/organizations/&lt;this ID&gt;/usage</code>. Empty: not sent.</div>
+  <input id="org" placeholder="Found automatically">
+  <div class="hint">Leave empty: taken from your claude.ai login in this browser.
+    Only if that fails: claude.ai/settings/usage, DevTools &rarr; Network &rarr;
+    the request <code>/api/organizations/&lt;this ID&gt;/usage</code>.</div>
+  <div class="status" id="org-status"></div>
 
   <label for="minutes">Send every (minutes)</label>
   <input id="minutes" type="number" min="1">
@@ -47,8 +52,7 @@
   <div class="buttons"><button id="music" class="second">Send a test</button></div>
   <div class="status" id="music-status"></div>
 
-  <div class="buttons"><button id="save">Save</button></div>
-  <div class="status" id="saved"></div>
+  <div class="status" id="saved">Changes are saved as you type.</div>
 
   <script src="settings.js"></script>
   <script src="options.js"></script>

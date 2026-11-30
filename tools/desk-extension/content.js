@@ -11,6 +11,21 @@ function text(selector) {
   return element ? element.textContent.trim() : "";
 }
 
+// The cover picture: the smallest one that is still at least 200 px
+// (YouTube Music lists several sizes), else the biggest
+function artwork(meta) {
+  let best = null;
+  for (const picture of (meta && meta.artwork) || []) {
+    const size = parseInt(String(picture.sizes || "").split("x")[0], 10) || 0;
+    const better = !best ||
+      (size >= 200 ? best.size < 200 || size < best.size : best.size < 200 && size > best.size);
+    if (better) {
+      best = { src: picture.src, size };
+    }
+  }
+  return best ? best.src : "";
+}
+
 function read() {
   const video = document.querySelector("video");
   const meta = navigator.mediaSession && navigator.mediaSession.metadata;
@@ -27,6 +42,7 @@ function read() {
     playing: !video.paused && !video.ended,
     position: Math.floor(video.currentTime || 0),
     duration: isFinite(video.duration) ? Math.floor(video.duration) : 0,
+    art: artwork(meta),  // Only used by background.js to make the cover
   };
 }
 

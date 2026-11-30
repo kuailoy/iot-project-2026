@@ -55,6 +55,10 @@ struct WidgetGrid {
 // Modules (time, weather, sensor, calendar) write here,
 // UI pages only read. Each group has a "valid" flag so the
 // UI can show "--" until real data has arrived.
+// Album cover on the Music page: a square of this many pixels (NowPlaying.h)
+constexpr int MUSIC_COVER_SIZE = 200;
+constexpr int MUSIC_COVER_BYTES = MUSIC_COVER_SIZE * MUSIC_COVER_SIZE / 8;
+
 struct AppData {
     // ---------- Time (NTP) ----------
     bool timeValid = false;
@@ -129,6 +133,12 @@ struct AppData {
     uint16_t musicPosition = 0;    // Seconds into the track when the message came
     uint16_t musicDuration = 0;    // Seconds, 0 = unknown
     time_t musicUpdated = 0;       // When the last message came (UTC)
+    // Album cover (POST /cover), shown only while its song is the current one
+    // (MusicData::hasCover). 1 bit per pixel, rows top to bottom, 1 = black.
+    bool musicCoverValid = false;
+    char musicCoverTitle[64] = "";
+    char musicCoverArtist[48] = "";
+    uint8_t musicCover[MUSIC_COVER_BYTES] = {};
 
     // ---------- Claude plan usage (browser extension, see ClaudeUsage.h) ----------
     bool claudeValid = false;      // Numbers received at least once

@@ -10,13 +10,28 @@ One Chrome extension that sends two things from your browser to the desk display
 1. Open `chrome://extensions`, turn on **Developer mode**.
 2. **Load unpacked** → choose this folder (`tools/desk-extension`).
 3. Click the extension's icon and fill in:
-   - **Display address**: `desk.lan`, or the display's IP (Menu → Settings on the display).
-     Empty means the default in `settings.js`.
-   - **Organization ID** (for Claude usage): open claude.ai/settings/usage, DevTools → Network,
-     find the request `/api/organizations/<ID>/usage` and copy the ID. Leave it empty to not send Claude usage.
-4. **Save**. **Send now** sends the Claude usage, **Send a test** shows a test song on the display.
+   - **Display address**: leave it empty, the extension finds the display by itself (see below).
+     Type the display's IP (Menu → Settings on the display) only if it isn't found.
+   - **Organization ID** (for Claude usage): leave it empty, it is taken from your claude.ai login in this browser
+     (`/api/organizations`, the Pro/Max chat organization). Only if that fails: open claude.ai/settings/usage,
+     DevTools → Network, find the request `/api/organizations/<ID>/usage` and copy the ID.
+4. Everything is saved as you type. **Send now** sends the Claude usage, **Send a test** shows a test song on the display.
 
-The computer and the display must be on the same Wi-Fi. If you had the two older extensions
+The computer and the display must be on the same Wi-Fi.
+
+## Finding the display
+
+With no address typed in, the extension looks for the display itself (`discover.js`) and remembers where it was.
+The display answers `GET /hello` with `{"device": "desk-display", ...}`; the extension tries:
+
+1. the address found last time,
+2. the names `desk.local` and `desk.lan`,
+3. the usual home networks (192.168.0.x, 192.168.1.x, 10.0.0.x, the iPhone hotspot 172.20.10.x and others):
+   only networks whose router answers are searched, address by address. This takes up to a minute.
+
+It searches when the browser starts and whenever the display stops answering (e.g. it got a new IP);
+after a failed search it waits 3 minutes before the next one. **Find the display** in the window searches right away.
+A network that isn't in the list (e.g. a school or office network) isn't searched: type the IP there. If you had the two older extensions
 (Claude usage, Now playing) loaded, remove them; this one replaces both.
 
 ## Claude usage
@@ -29,7 +44,7 @@ Your claude.ai cookies stay in the browser; only four numbers go to the display 
 {"session": 54, "session_resets": "2026-11-04T17:30:00+00:00", "weekly": 29, "weekly_resets": "2026-11-06T20:00:00+00:00"}
 ```
 
-It sends after **Save** and then every 5 minutes (the window can change this) while the browser is open.
+It sends when the browser starts, after a change in the window, and then every 5 minutes (the window can change this) while the browser is open.
 The display shows "x min ago" on the widget when no numbers came for 30 minutes
 (for example, the browser was closed).
 
@@ -51,12 +66,26 @@ The display's fonts only have plain letters, so titles are converted first: acce
 ("Beyoncé" → "Beyonce"), Cyrillic is written in Latin letters ("Океан Ельзи" → "Okean Elzy"),
 other scripts become "?" and emoji are left out.
 
+**Cover:** for each new song the extension also sends its album cover, before the song itself, so the display
+redraws once (`POST /cover`). The display shows only black and white, so `cover.js` cuts the picture square,
+scales it to 200 × 200 and dithers it (Atkinson). Only these 5000 bytes go to the display:
+
+```json
+{"title": "Fourth of July", "artist": "Sufjan Stevens", "size": 200, "bits": "<base64, 1 bit per pixel, 1 = black>"}
+```
+
+The display answers `/music` with `{"cover": false}` when it has no cover for the song (e.g. it restarted);
+the extension then sends it again (at most once a minute). The cover picture comes from YouTube Music's servers
+(`lh3.googleusercontent.com`, `i.ytimg.com`), which is why the extension asks for access to them.
+
 Playback controls from the display (play/pause, next) are not supported yet.
 
 ## Files
 
 - `settings.js`: the default settings, shared by the window and the background worker.
 - `background.js`: reads claude.ai and sends both kinds of messages to the display.
+- `cover.js`: turns the album cover into the display's black and white 200 × 200 picture.
+- `discover.js`: finds the display on the network.
 - `content.js`: runs inside music.youtube.com and reads the song.
 - `options.html`, `options.js`: the extension's window.
 

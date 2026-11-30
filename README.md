@@ -188,9 +188,10 @@ only the numbers to the display (`POST /claude`). Setup: `tools/desk-extension/R
 
 **Now playing widget** and the **Music** page (menu → Music): what YouTube Music plays in your browser, with the time into the song (the Music page also has a progress bar),
 sent by the same Chrome extension (`POST /music`). Setup: `tools/desk-extension/README.md`.
+The Music page also shows the album cover, dithered to black and white by the extension (`POST /cover`, 200 × 200).
 Song titles are made plain ASCII on the device (`src/app/PlainText.*`): accents dropped, Cyrillic in Latin letters,
 emoji left out.
-Code: `src/services/NowPlaying.*` (message), `src/app/MusicData.h`, `src/ui/pages/MusicPage.cpp`, `drawMusic()` in `src/ui/pages/WidgetPage.cpp`.
+Code: `src/services/NowPlaying.*` (song and cover messages), `src/app/MusicData.h`, `tools/desk-extension/cover.js`, `src/ui/pages/MusicPage.cpp`, `drawMusic()` in `src/ui/pages/WidgetPage.cpp`.
 
 **GitHub widget**: your contribution graph of the last year, like on your GitHub profile (a column per week, Sunday at the top).
 The screen has no greens, so busier days are bigger black squares and days without contributions are small dots.

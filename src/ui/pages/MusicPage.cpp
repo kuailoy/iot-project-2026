@@ -10,8 +10,8 @@ using namespace Components;
 // ---------- Layout (Figma coordinates x 0.625, y 0.6) ----------
 
 constexpr int16_t RIGHT = SCREEN_W - MARGIN;
-constexpr int16_t ART_Y = 116;       // Square with the note
-constexpr int16_t ART_SIZE = 200;
+constexpr int16_t ART_Y = 116;       // Square with the cover, or the note
+constexpr int16_t ART_SIZE = MUSIC_COVER_SIZE;
 constexpr int16_t TEXT_X = 294;
 constexpr int16_t TEXT_W = RIGHT - TEXT_X;
 constexpr int16_t BAR_Y = 276;
@@ -79,6 +79,12 @@ void MusicPage::draw(Adafruit_GFX& gfx, const AppData& data) {
     drawFooter(gfx, "Press: menu      Hold: back");
 
     bool active = MusicData::active(data);
+    bool cover = active && MusicData::hasCover(data);
+    if (cover) {
+        // The cover is black on white whatever the UI colors are, like a photo
+        gfx.fillRect(MARGIN, ART_Y, ART_SIZE, ART_SIZE, EPD_WHITE);
+        gfx.drawBitmap(MARGIN, ART_Y, data.musicCover, ART_SIZE, ART_SIZE, EPD_BLACK);
+    }
     if (active) {
         for (int16_t i = 0; i < 3; i++) {
             gfx.drawRect(MARGIN + i, ART_Y + i, ART_SIZE - 2 * i, ART_SIZE - 2 * i, COLOR_FG);
@@ -88,7 +94,9 @@ void MusicPage::draw(Adafruit_GFX& gfx, const AppData& data) {
         drawDashedSquare(gfx, MARGIN, ART_Y, ART_SIZE);
         drawNothing(gfx, data);
     }
-    drawMusicIcon(gfx, MARGIN + 30, ART_Y + 30, ART_SIZE - 60, active);
+    if (!cover) {
+        drawMusicIcon(gfx, MARGIN + 30, ART_Y + 30, ART_SIZE - 60, active);
+    }
 
     // Bottom row: the last song while nothing plays; where it comes from
     gfx.fillRect(MARGIN, ROW_LINE_Y, RIGHT - MARGIN, 2, COLOR_FG);

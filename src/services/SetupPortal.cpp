@@ -169,6 +169,9 @@ void SetupPortal::addRoutes() {
     server.on("/claude", HTTP_OPTIONS, [this]() { handleExtensionPreflight(); });
     server.on("/music", HTTP_POST, [this]() { handleMusic(); });
     server.on("/music", HTTP_OPTIONS, [this]() { handleExtensionPreflight(); });
+    server.on("/cover", HTTP_POST, [this]() { handleCover(); });
+    server.on("/cover", HTTP_OPTIONS, [this]() { handleExtensionPreflight(); });
+    server.on("/hello", HTTP_GET, [this]() { handleHello(); });
     // Phones check e.g. /generate_204 or /hotspot-detect.html: send them to the page
     server.onNotFound([this]() { redirectToRoot(); });
     routesAdded = true;
@@ -1261,9 +1264,17 @@ void SetupPortal::allowExtension() {
     }
     server.sendHeader("Access-Control-Allow-Origin", origin);
     server.sendHeader("Vary", "Origin");
-    server.sendHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+    server.sendHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     server.sendHeader("Access-Control-Allow-Headers", "Content-Type");
     server.sendHeader("Access-Control-Allow-Private-Network", "true");
+}
+
+// The extension looks for the display on the network with this: any other
+// device answers something else (or nothing)
+void SetupPortal::handleHello() {
+    allowExtension();
+    server.send(200, "application/json",
+                "{\"device\":\"desk-display\",\"ip\":\"" + WiFi.localIP().toString() + "\"}");
 }
 
 void SetupPortal::handleExtensionPreflight() {
@@ -1313,7 +1324,29 @@ void SetupPortal::handleMusic() {
     }
     nowPlaying = song;
     nowPlayingReceived = true;
-    server.send(200, "text/plain", "ok");
+    // Tells the extension whether to send this song's cover (e.g. after a restart)
+    bool haveCover = song.title[0] == '\0' || (coverTitle == song.title && coverArtist == song.artist);
+    server.send(200, "application/json", haveCover ? "{\"cover\":true}" : "{\"cover\":false}");
+}
+
+void SetupPortal::handleCover() {
+    allowExtension();
+    if (!requireJson()) {
+        return;
+    }
+    std::unique_ptr<Cover> cover(new (std::nothrow) Cover());
+    if (!cover) {
+        server.send(503, "text/plain", "no memory for the cover");
+        return;
+    }
+    if (!parseCover(server.arg("plain").c_str(), *cover)) {
+        server.send(400, "text/plain", "expected {\"title\":\"...\",\"artist\":\"...\",\"size\":200,\"bits\":\"<base64>\"}");
+        return;
+    }
+    coverTitle = cover->title;
+    coverArtist = cover->artist;
+    receivedCover = std::move(cover);
+    server.send(200, "application/json", "{\"cover\":true}");
 }
 
 // ---------- QR code ----------
