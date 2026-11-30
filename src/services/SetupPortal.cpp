@@ -12,7 +12,14 @@ namespace {
 
 const IPAddress AP_IP(192, 168, 4, 1);
 constexpr uint8_t AP_CHANNEL = 1;
+// Phones that can be on the setup Wi-Fi at once. iPhones take a new (private)
+// address after "Forget This Network", and the old one keeps its place for a
+// few minutes: with the default 4 a phone could be refused ("Unable to join").
+constexpr uint8_t AP_MAX_PHONES = 8;
 constexpr unsigned long CONNECT_TIMEOUT_MS = 20000;
+// First setup: tries again after each refusal until this, then gives up
+constexpr unsigned long SETUP_CONNECT_MS = 30000;
+constexpr unsigned long RETRY_GAP_MS = 2000;  // Wait after a refusal before the next try
 constexpr unsigned long SHOW_RESULT_MS = 10000;  // Phone can show "Connected" before the setup Wi-Fi goes
 
 String htmlEscape(const String& text) {
@@ -101,6 +108,26 @@ void SetupPortal::begin(Settings& s) {
                 }
             },
             ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+
+        // Phones joining and leaving the setup Wi-Fi, for the log
+        WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info) {
+            const uint8_t* mac = nullptr;
+            const char* what = "";
+            if (event == ARDUINO_EVENT_WIFI_AP_STACONNECTED) {
+                mac = info.wifi_ap_staconnected.mac;
+                what = "joined";
+            } else if (event == ARDUINO_EVENT_WIFI_AP_STADISCONNECTED) {
+                mac = info.wifi_ap_stadisconnected.mac;
+                what = "left";
+            } else if (event == ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED) {
+                Serial.printf("Setup: phone got %s\n", IPAddress(info.wifi_ap_staipassigned.ip.addr).toString().c_str());
+                return;
+            } else {
+                return;
+            }
+            Serial.printf("Setup: phone %02X:%02X:%02X:%02X:%02X:%02X %s the setup Wi-Fi (%d on it)\n", mac[0], mac[1],
+                          mac[2], mac[3], mac[4], mac[5], what, WiFi.softAPgetStationNum());
+        });
         eventAdded = true;
     }
     if (formToken.length() == 0) {
@@ -130,9 +157,7 @@ void SetupPortal::begin(Settings& s) {
     // Look for networks before the setup Wi-Fi is on: that works best
     scanNow();
 
-    WiFi.mode(WIFI_AP_STA);
-    WiFi.softAPConfig(AP_IP, AP_IP, IPAddress(255, 255, 255, 0));
-    WiFi.softAP(apName.c_str(), settings->apPassword.c_str(), AP_CHANNEL);
+    startAccessPoint();
 
     // Every name points to the device: phones then open the setup page
     dns.setErrorReplyCode(DNSReplyCode::NoError);
@@ -255,6 +280,7 @@ void SetupPortal::end() {
     WiFi.scanDelete();
     WiFi.softAPdisconnect(true);
     WiFi.mode(WIFI_STA);
+    WiFi.setSleep(true);  // Power saving again on the home Wi-Fi
     WiFi.setAutoReconnect(true);
     setState(State::OFF);
     Serial.println("Setup: finished");
@@ -318,6 +344,16 @@ void SetupPortal::loop() {
         case State::CONNECTING: {
             wl_status_t status = WiFi.status();
             unsigned long elapsed = millis() - connectStart;
+            uint8_t refused = lastDisconnectReason;  // Since the last try, 0 = none
+            if (refused != 0) {
+                lastDisconnectReason = 0;            // Counted once
+                lastReason = refused;
+                retryWanted = true;
+                if (refused == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || refused == WIFI_REASON_HANDSHAKE_TIMEOUT ||
+                    refused == WIFI_REASON_AUTH_FAIL) {
+                    passwordRefusals++;
+                }
+            }
             if (status == WL_CONNECTED) {
                 settings->wifiSsid = pendingSsid;
                 settings->wifiPassword = pendingPassword;
@@ -325,14 +361,21 @@ void SetupPortal::loop() {
                 connectedAt = millis();
                 setState(State::CONNECTED);
                 Serial.printf("Setup: connected to %s, settings saved\n", pendingSsid.c_str());
-            } else if (elapsed > CONNECT_TIMEOUT_MS ||
-                       (elapsed > 4000 && (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL))) {
-                uint8_t reason = lastDisconnectReason;
+            } else if (elapsed > SETUP_CONNECT_MS || passwordRefusals >= 2) {
+                // Out of time, or the password was refused twice
+                uint8_t reason = lastReason;
                 failReason = failText(reason, status);
-                Serial.printf("Setup: could not connect to %s (status %d, reason %u %s)\n", pendingSsid.c_str(),
-                              status, reason, reason ? WiFi.disconnectReasonName((wifi_err_reason_t)reason) : "-");
-                restartAccessPoint();
+                Serial.printf("Setup: could not connect to %s after %d tries (status %d, reason %u %s)\n",
+                              pendingSsid.c_str(), connectTries, status, reason,
+                              reason ? WiFi.disconnectReasonName((wifi_err_reason_t)reason) : "-");
+                restartAccessPoint();  // Back on its own channel, so the phone can join again
                 setState(State::FAILED);
+            } else if (retryWanted && millis() - lastTryAt > RETRY_GAP_MS) {
+                // Refused: the ESP32 doesn't try again by itself, so do it here
+                Serial.printf("Setup: %s refused (reason %u %s), trying again\n", pendingSsid.c_str(), lastReason,
+                              WiFi.disconnectReasonName((wifi_err_reason_t)lastReason));
+                retryWanted = false;
+                tryPending();
             }
             break;
         }
@@ -351,7 +394,7 @@ String SetupPortal::failText(uint8_t reason, wl_status_t status) {
         case WIFI_REASON_HANDSHAKE_TIMEOUT:
         case WIFI_REASON_AUTH_FAIL:
         case WIFI_REASON_MIC_FAILURE:
-            return "wrong password";
+            return "check the password";
         case WIFI_REASON_BEACON_TIMEOUT:
         case WIFI_REASON_AUTH_EXPIRE:
         case WIFI_REASON_ASSOC_EXPIRE:
@@ -370,9 +413,18 @@ String SetupPortal::failText(uint8_t reason, wl_status_t status) {
 void SetupPortal::restartAccessPoint() {
     WiFi.disconnect();
     WiFi.softAPdisconnect(false);
+    startAccessPoint();
+}
+
+// The setup Wi-Fi itself. The radio doesn't sleep while it is on: with the
+// power saving the phone's answers got lost (it asked for its address again
+// and again and never reached the page). Changing the AP to 20 MHz while it
+// runs made that worse, so the ESP32's default width stays.
+void SetupPortal::startAccessPoint() {
     WiFi.mode(WIFI_AP_STA);
+    WiFi.setSleep(false);
     WiFi.softAPConfig(AP_IP, AP_IP, IPAddress(255, 255, 255, 0));
-    WiFi.softAP(apName.c_str(), settings->apPassword.c_str(), AP_CHANNEL);
+    WiFi.softAP(apName.c_str(), settings->apPassword.c_str(), AP_CHANNEL, 0, AP_MAX_PHONES);
 }
 
 // Switching the home Wi-Fi from the settings page: try the new network,
@@ -501,11 +553,18 @@ void SetupPortal::readScan(int found) {
         if (existing >= 0) {
             if (rssi > networks[existing].rssi) {
                 networks[existing].rssi = rssi;
+                networks[existing].channel = uint8_t(WiFi.channel(i));
+                memcpy(networks[existing].bssid, WiFi.BSSID(i), 6);
             }
             continue;
         }
         if (networkCount < MAX_NETWORKS) {
-            networks[networkCount++] = {ssid, rssi, WiFi.encryptionType(i) == WIFI_AUTH_OPEN};
+            Network& n = networks[networkCount++];
+            n.ssid = ssid;
+            n.rssi = rssi;
+            n.open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
+            n.channel = uint8_t(WiFi.channel(i));
+            memcpy(n.bssid, WiFi.BSSID(i), 6);
         }
     }
     for (int i = 1; i < networkCount; i++) {
@@ -595,6 +654,7 @@ void SetupPortal::handleRoot() {
     }
 
     // First setup: Wi-Fi only, everything else is on desk.lan afterwards
+    Serial.println("Setup: page opened");
     if (scanning) {
         sendScanning("/");  // "Refresh" was tapped
         return;
@@ -716,13 +776,38 @@ void SetupPortal::handleSave() {
 
     pendingSsid = ssid;
     pendingPassword = password;
+    pendingChannel = 0;
+    for (int i = 0; i < networkCount; i++) {
+        if (networks[i].ssid == ssid) {
+            pendingChannel = networks[i].channel;
+            memcpy(pendingBssid, networks[i].bssid, 6);
+        }
+    }
     connectStart = millis();
-    WiFi.disconnect();
-    lastDisconnectReason = 0;
-    WiFi.begin(pendingSsid.c_str(), pendingPassword.c_str());
+    connectTries = 0;
+    passwordRefusals = 0;
+    retryWanted = false;
+    lastReason = 0;
+    Serial.printf("Setup: Connect pressed, trying %s (channel %u)\n", ssid.c_str(), pendingChannel);
+    tryPending();
     setState(State::CONNECTING);
 
     handleStatus();
+}
+
+// One try to join the network typed on the setup page. Every other try goes
+// straight to the router found in the scan (its channel), the others search
+// all channels, in case the router moved.
+void SetupPortal::tryPending() {
+    connectTries++;
+    lastTryAt = millis();
+    WiFi.disconnect();
+    lastDisconnectReason = 0;
+    if (pendingChannel != 0 && connectTries % 2 == 1) {
+        WiFi.begin(pendingSsid.c_str(), pendingPassword.c_str(), pendingChannel, pendingBssid);
+    } else {
+        WiFi.begin(pendingSsid.c_str(), pendingPassword.c_str());
+    }
 }
 
 void SetupPortal::handleStatus() {
@@ -730,7 +815,7 @@ void SetupPortal::handleStatus() {
     switch (state) {
         case State::CONNECTING:
             sendStatusPage(nullptr, "Connecting...",
-                           "Joining " + name + ". This takes up to 20 seconds. Your phone may drop the setup "
+                           "Joining " + name + ". This takes up to 30 seconds. Your phone may drop the setup "
                            "Wi-Fi for a moment; the display shows the result.",
                            "", 2);
             return;

@@ -104,6 +104,8 @@ private:
         String ssid;
         int rssi;
         bool open;
+        uint8_t channel;    // Of the strongest router with this name
+        uint8_t bssid[6];
     };
     static constexpr int MAX_NETWORKS = 20;
 
@@ -148,6 +150,7 @@ private:
     static volatile uint8_t lastDisconnectReason;
     static String failText(uint8_t reason, wl_status_t status);
     void restartAccessPoint();
+    void startAccessPoint();
     Settings* settings = nullptr;
 
     State state = State::OFF;
@@ -171,6 +174,16 @@ private:
     unsigned long connectStart = 0;
     unsigned long connectedAt = 0;
     String failReason;
+    // Tries of the first setup (see tryPending): the router from the scan,
+    // to try it directly on its channel
+    uint8_t pendingChannel = 0;     // 0 = not in the scan list
+    uint8_t pendingBssid[6] = {};
+    int connectTries = 0;
+    int passwordRefusals = 0;       // Refusals that point at the password
+    bool retryWanted = false;       // Refused, try again after RETRY_GAP_MS
+    unsigned long lastTryAt = 0;
+    uint8_t lastReason = 0;         // The last refusal of this attempt
+    void tryPending();
 
     void setState(State next);
     // Look for networks and wait for the list (2-4 s): only when the setup starts

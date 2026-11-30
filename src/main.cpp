@@ -11,6 +11,7 @@
 
 // Power: deep sleep while "turned off", woken by the touch button
 #include <driver/rtc_io.h>
+#include <esp_phy_init.h>
 #include <esp_sleep.h>
 
 // Display: E-Ink
@@ -257,7 +258,16 @@ void initSensor() {
         delay(500);
     }
 
-    sensorFound = (scd4x.startPeriodicMeasurement() == 0);
+    // Just woken from power-down it may miss the first command ("not found"
+    // after turning on, until the next restart): wake it again and retry
+    int16_t error = scd4x.startPeriodicMeasurement();
+    for (int retry = 0; error != 0 && retry < 2; retry++) {
+        delay(50);
+        scd4x.wakeUp();
+        delay(50);
+        error = scd4x.startPeriodicMeasurement();
+    }
+    sensorFound = (error == 0);
     Serial.println(sensorFound ? "SCD-41 found" : "SCD-41 not found");
 }
 
@@ -880,6 +890,12 @@ void powerOff() {
     rtc_gpio_pullup_dis((gpio_num_t)TOUCH_PIN);
     rtc_gpio_pulldown_en((gpio_num_t)TOUCH_PIN);
     esp_sleep_enable_ext0_wakeup((gpio_num_t)TOUCH_PIN, 1);
+
+    // Waking from deep sleep skips the radio calibration and reuses the saved
+    // one. With it the home router's answers came too late (the first setup
+    // after turning on failed with reason 39 TIMEOUT every time, after a reset
+    // it worked). Without saved data the next start calibrates fully.
+    esp_phy_erase_cal_data_in_nvs();
 
     Serial.flush();
     esp_deep_sleep_start();
