@@ -11,6 +11,7 @@
 
 // Power: deep sleep while "turned off", woken by the touch button
 #include <driver/rtc_io.h>
+#include <esp_phy_init.h>
 #include <esp_sleep.h>
 
 // Display: E-Ink
@@ -53,7 +54,7 @@
 const char* NTP_SERVER = "pool.ntp.org";
 const char* TIME_ZONE = "EET-2EEST,M3.5.0/3,M10.5.0/4";  // Finland, with summer time
 
-// The weather city is chosen on the settings page (desk.local).
+// The weather city is chosen on the settings page (desk.lan).
 // How often weather, calendar, prices and GitHub are downloaded: app/FetchSchedule.h
 
 const unsigned long SENSOR_INTERVAL_MS = 30 * 1000UL;
@@ -135,6 +136,7 @@ void updateGitHub(bool force);
 void updateCitySearch();
 void applyDownloads();
 void powerOff();
+bool firstStartCombo();
 void showPagesInTurn();
 void connectWiFi();
 void keepWiFi();
@@ -145,7 +147,11 @@ void applyWidgets();
 void applySettingsChanges();
 void applyClaudeUsage(const ClaudeUsage& usage);
 void applyNowPlaying(const NowPlaying& song);
+void applyCover(const Cover& cover);
 void fillSettingsPage();
+
+// FIRST_SETUP=1: the first start after the upload only turns the device off
+bool startOff = false;
 
 // ---------- Setup ----------
 
@@ -171,6 +177,19 @@ void setup() {
     initSensor();
     initEncoder();
     initTouch();
+
+    // First setup: the device came turned off. Only the touch button held
+    // together with a knob press turns it on; anything else (a touch alone,
+    // plugging it in) sends it back to sleep, the "turned off" page stays.
+    if (SettingsStore::waitingForFirstStart()) {
+        if (!firstStartCombo()) {
+            Serial.println("First start: hold the touch button and press the knob to turn on");
+            powerOff();  // Does not return
+        }
+        Serial.println("First start: turned on");
+        SettingsStore::firstStartDone();
+    }
+
     initWiFi();
     initTime();
     downloader.begin();
@@ -239,7 +258,16 @@ void initSensor() {
         delay(500);
     }
 
-    sensorFound = (scd4x.startPeriodicMeasurement() == 0);
+    // Just woken from power-down it may miss the first command ("not found"
+    // after turning on, until the next restart): wake it again and retry
+    int16_t error = scd4x.startPeriodicMeasurement();
+    for (int retry = 0; error != 0 && retry < 2; retry++) {
+        delay(50);
+        scd4x.wakeUp();
+        delay(50);
+        error = scd4x.startPeriodicMeasurement();
+    }
+    sensorFound = (error == 0);
     Serial.println(sensorFound ? "SCD-41 found" : "SCD-41 not found");
 }
 
@@ -279,10 +307,26 @@ void initTouch() {
 }
 
 void initWiFi() {
-    SettingsStore::load(settings);
+    // Name for the router (DHCP): routers that put their devices in DNS make
+    // http://desk.lan work. mDNS (SetupPortal) adds http://desk.local.
+    // Must be set before the Wi-Fi starts.
+    WiFi.setHostname("desk");
+    WiFi.onEvent(onWiFiEvent);  // Logs why a connection fails, also during setup
+
+    bool justCleared = SettingsStore::load(settings);
     applyWidgets();
     strlcpy(appData.city, settings.cityName.c_str(), sizeof(appData.city));
     appData.githubTokenSet = settings.githubToken.length() > 0;
+
+    // FIRST_SETUP=1 upload: start turned off, like a new device in its box
+    // (saves power until it is used). Touching the button turns it on and
+    // the setup below comes up.
+    if (justCleared) {
+        Serial.println("FIRST_SETUP: turning off, touch the button for the first setup");
+        startOff = true;
+        ui.turnOffNow(true);
+        return;
+    }
 
     // First start (or after a reset): no home Wi-Fi yet, show the setup page
     if (!settings.hasWifi()) {
@@ -290,7 +334,6 @@ void initWiFi() {
         startSetup();
         return;
     }
-    WiFi.onEvent(onWiFiEvent);
     connectWiFi();
 }
 
@@ -452,7 +495,7 @@ void applyClaudeUsage(const ClaudeUsage& usage) {
     }
 }
 
-// What YouTube Music plays, from the browser extension. It sends every 15 s,
+// What YouTube Music or Spotify plays, from the browser extension. It sends every 15 s,
 // but the screen is only redrawn when something it shows changes: the song,
 // play/pause, or the tab opening or closing. The time into the song moves
 // on by itself (MusicData.h) and shows at the next minute's redraw.
@@ -460,6 +503,7 @@ void applyNowPlaying(const NowPlaying& song) {
     bool open = song.title[0] != '\0';
     bool wasActive = MusicData::active(appData);
     bool changed = !appData.musicValid || open != appData.musicOpen || song.playing != appData.musicPlaying ||
+                   (open && song.source != appData.musicSource) ||
                    (open && (strcmp(song.title, appData.musicTitle) != 0 ||
                              strcmp(song.artist, appData.musicArtist) != 0 ||
                              strcmp(song.album, appData.musicAlbum) != 0));
@@ -468,11 +512,10 @@ void applyNowPlaying(const NowPlaying& song) {
     appData.musicOpen = open;
     appData.musicPlaying = open && song.playing;
     if (open) {  // A closed tab keeps the last song, for "last played"
+        appData.musicSource = song.source;
         strlcpy(appData.musicTitle, song.title, sizeof(appData.musicTitle));
         strlcpy(appData.musicArtist, song.artist, sizeof(appData.musicArtist));
         strlcpy(appData.musicAlbum, song.album, sizeof(appData.musicAlbum));
-        appData.musicPosition = song.position;
-        appData.musicDuration = song.duration;
     }
     appData.musicUpdated = time(nullptr);
 
@@ -481,6 +524,26 @@ void applyNowPlaying(const NowPlaying& song) {
                       appData.musicArtist, appData.musicTitle);
     }
     if (changed || wasActive != MusicData::active(appData)) {
+        ui.requestRedraw();
+    }
+}
+
+// A song's album cover: kept until the next one. Usually it comes just before
+// its song, so the Music page is drawn once with it; redraw only if it is
+// for the song shown now.
+void applyCover(const Cover& cover) {
+    bool same = appData.musicCoverValid && strcmp(appData.musicCoverTitle, cover.title) == 0 &&
+                strcmp(appData.musicCoverArtist, cover.artist) == 0 &&
+                memcmp(appData.musicCover, cover.bits, sizeof(appData.musicCover)) == 0;
+    if (same) {
+        return;  // Sent again (e.g. the extension restarted): no new E-Ink refresh
+    }
+    appData.musicCoverValid = true;
+    strlcpy(appData.musicCoverTitle, cover.title, sizeof(appData.musicCoverTitle));
+    strlcpy(appData.musicCoverArtist, cover.artist, sizeof(appData.musicCoverArtist));
+    memcpy(appData.musicCover, cover.bits, sizeof(appData.musicCover));
+    Serial.printf("Music: cover for %s - %s\n", cover.artist, cover.title);
+    if (MusicData::active(appData) && MusicData::hasCover(appData)) {
         ui.requestRedraw();
     }
 }
@@ -516,6 +579,10 @@ void applySettingsChanges() {
     if (portal.takeClaudeUsage(usage)) {
         applyClaudeUsage(usage);
     }
+    std::unique_ptr<Cover> cover = portal.takeCover();
+    if (cover) {
+        applyCover(*cover);
+    }
     NowPlaying song;
     if (portal.takeNowPlaying(song)) {
         applyNowPlaying(song);
@@ -536,7 +603,7 @@ void updateSetup() {
             startSetup();  // Press on the Settings screen
             return;
         }
-        // Settings pages on the home Wi-Fi (http://desk.local)
+        // Settings pages on the home Wi-Fi (http://desk.lan)
         if (WiFi.status() == WL_CONNECTED && !portal.lanRunning()) {
             portal.startLan(settings);
         }
@@ -558,19 +625,23 @@ void updateSetup() {
     }
 
     if (ui.takeSetupCancel()) {
+        // Back to the saved Wi-Fi with a fresh start (see below)
+        Serial.println("Setup: cancelled, restarting on the saved Wi-Fi");
         portal.end();
-        appData.setupActive = false;
-        ui.closeSetup();
-        connectWiFi();  // Back to the saved Wi-Fi
-        return;
+        Serial.flush();
+        delay(200);
+        ESP.restart();
     }
 
     if (portal.finished()) {
+        // Restart instead of going on: after the setup Wi-Fi was turned off
+        // the home connection could stay up but pass no data (no DNS, no
+        // page). A fresh start with the saved Wi-Fi always works.
+        Serial.println("Setup: done, restarting on the new Wi-Fi");
         portal.end();
-        appData.setupActive = false;
-        appData.wifiConnected = WiFi.status() == WL_CONNECTED;
-        ui.closeSetup();
-        downloadNow = true;
+        Serial.flush();
+        delay(200);
+        ESP.restart();
     }
 
 }
@@ -646,7 +717,7 @@ void readSensor() {
 void updateDisplay() {
     static bool started = false;
     if (!started) {
-        if (!appData.timeValid && !appData.setupActive && millis() < FIRST_DRAW_DELAY_MS) {
+        if (!appData.timeValid && !appData.setupActive && !startOff && millis() < FIRST_DRAW_DELAY_MS) {
             return;
         }
         started = true;
@@ -773,6 +844,24 @@ void applyGitHub(const DownloadJob& job) {
     }
 }
 
+// True if the knob is pressed while the touch button is held, in either
+// order: touch wakes the device, the knob can't (it is on I2C). Waits while
+// touch is held, up to FIRST_START_WAIT_MS. Without a knob, touch alone does.
+bool firstStartCombo() {
+    const unsigned long FIRST_START_WAIT_MS = 10000;
+    if (!encoderFound) {
+        return digitalRead(TOUCH_PIN) == HIGH;
+    }
+    unsigned long start = millis();
+    while (digitalRead(TOUCH_PIN) == HIGH && millis() - start < FIRST_START_WAIT_MS) {
+        if (!rotary.digitalRead(ENCODER_BUTTON_PIN)) {  // Active low
+            return true;
+        }
+        delay(20);
+    }
+    return false;
+}
+
 // Turn off: the "turned off" page is on the screen (E-Ink keeps it without
 // power). Stop the sensor and the panel, then deep sleep until the touch
 // button is touched again. Waking up restarts the device from setup().
@@ -799,6 +888,12 @@ void powerOff() {
     rtc_gpio_pullup_dis((gpio_num_t)TOUCH_PIN);
     rtc_gpio_pulldown_en((gpio_num_t)TOUCH_PIN);
     esp_sleep_enable_ext0_wakeup((gpio_num_t)TOUCH_PIN, 1);
+
+    // Waking from deep sleep skips the radio calibration and reuses the saved
+    // one. With it the home router's answers came too late (the first setup
+    // after turning on failed with reason 39 TIMEOUT every time, after a reset
+    // it worked). Without saved data the next start calibrates fully.
+    esp_phy_erase_cal_data_in_nvs();
 
     Serial.flush();
     esp_deep_sleep_start();
@@ -970,7 +1065,7 @@ void applyPrices(const DownloadJob& job) {
     }
 }
 
-// City search on the settings page (desk.local): the page asks again until
+// City search on the settings page (desk.lan): the page asks again until
 // the answer is there, so the web server never waits for OpenWeatherMap
 void updateCitySearch() {
     String query;

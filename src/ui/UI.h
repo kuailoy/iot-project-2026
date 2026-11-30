@@ -43,6 +43,11 @@ public:
     // can stop everything now, E-Ink keeps the image without power
     bool readyToPowerOff() const;
 
+    // Show the "turned off" page (without a time) and power off, as after
+    // a touch hold. Used when a FIRST_SETUP=1 upload starts (main.cpp).
+    // firstStart: the page says to hold touch and press the knob (FIRST_SETUP)
+    void turnOffNow(bool firstStart);
+
     // Call from updateDisplay(), does nothing if no redraw is needed.
     // Starts the E-Ink update and returns; while the panel is busy, new input
     // is collected and the newest state is drawn when it is free again.
@@ -60,7 +65,6 @@ public:
 
     // Wi-Fi setup page (main.cpp runs the SetupPortal behind it)
     void openSetup();
-    void closeSetup();                   // Back to Home
     bool takeSetupRequest();             // Press on the Settings page
     bool takeSettingsOpened();           // Settings page opened: main.cpp fills in the address
     bool takeSetupRestart();             // Hold on the setup page
@@ -69,7 +73,6 @@ public:
     // Show the sleep screen, any input wakes up to Home.
     // Ignored during setup, while turning off and while a Pomodoro timer is running.
     void enterSleep();
-    bool isAsleep() const { return currentPage == SLEEP; }
 
     // Test mode (UI_DEMO_MODE): open the next page, back to Home after the last.
     // On the menu it first selects each line in turn.
@@ -122,6 +125,7 @@ private:
     bool powerOffRequested = false;
     bool offPageDrawn = false;      // The refresh with the OFF page has started
     bool offTimeKnown = false;
+    bool offFirstStart = false;     // The OFF page shows the first-start hint
     struct tm offTime = {};         // Shown on the page, fixed when turning off
 
     Pomodoro pomodoro;

@@ -12,7 +12,14 @@ namespace {
 
 const IPAddress AP_IP(192, 168, 4, 1);
 constexpr uint8_t AP_CHANNEL = 1;
+// Phones that can be on the setup Wi-Fi at once. iPhones take a new (private)
+// address after "Forget This Network", and the old one keeps its place for a
+// few minutes: with the default 4 a phone could be refused ("Unable to join").
+constexpr uint8_t AP_MAX_PHONES = 8;
 constexpr unsigned long CONNECT_TIMEOUT_MS = 20000;
+// First setup: tries again after each refusal until this, then gives up
+constexpr unsigned long SETUP_CONNECT_MS = 30000;
+constexpr unsigned long RETRY_GAP_MS = 2000;  // Wait after a refusal before the next try
 constexpr unsigned long SHOW_RESULT_MS = 10000;  // Phone can show "Connected" before the setup Wi-Fi goes
 
 String htmlEscape(const String& text) {
@@ -83,10 +90,60 @@ const char* const ICON_CROSS =
 
 }  // namespace
 
+// Takes every request no other route took (added last)
+class CatchAllHandler : public RequestHandler {
+public:
+    explicit CatchAllHandler(std::function<void()> handle) : handleFn(handle) {}
+    bool canHandle(HTTPMethod, String) override { return true; }
+    bool handle(WebServer&, HTTPMethod, String) override {
+        handleFn();
+        return true;
+    }
+
+private:
+    std::function<void()> handleFn;
+};
+
 // ---------- Start / stop ----------
+
+volatile uint8_t SetupPortal::lastDisconnectReason = 0;
 
 void SetupPortal::begin(Settings& s) {
     settings = &s;
+
+    // Remember why a home Wi-Fi attempt fails, for the result page
+    static bool eventAdded = false;
+    if (!eventAdded) {
+        WiFi.onEvent(
+            [](WiFiEvent_t, WiFiEventInfo_t info) {
+                uint8_t reason = info.wifi_sta_disconnected.reason;
+                if (reason != WIFI_REASON_ASSOC_LEAVE) {  // Our own disconnect()
+                    lastDisconnectReason = reason;
+                }
+            },
+            ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+
+        // Phones joining and leaving the setup Wi-Fi, for the log
+        WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info) {
+            const uint8_t* mac = nullptr;
+            const char* what = "";
+            if (event == ARDUINO_EVENT_WIFI_AP_STACONNECTED) {
+                mac = info.wifi_ap_staconnected.mac;
+                what = "joined";
+            } else if (event == ARDUINO_EVENT_WIFI_AP_STADISCONNECTED) {
+                mac = info.wifi_ap_stadisconnected.mac;
+                what = "left";
+            } else if (event == ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED) {
+                Serial.printf("Setup: phone got %s\n", IPAddress(info.wifi_ap_staipassigned.ip.addr).toString().c_str());
+                return;
+            } else {
+                return;
+            }
+            Serial.printf("Setup: phone %02X:%02X:%02X:%02X:%02X:%02X %s the setup Wi-Fi (%d on it)\n", mac[0], mac[1],
+                          mac[2], mac[3], mac[4], mac[5], what, WiFi.softAPgetStationNum());
+        });
+        eventAdded = true;
+    }
     if (formToken.length() == 0) {
         formToken = makeToken();
     }
@@ -114,9 +171,7 @@ void SetupPortal::begin(Settings& s) {
     // Look for networks before the setup Wi-Fi is on: that works best
     scanNow();
 
-    WiFi.mode(WIFI_AP_STA);
-    WiFi.softAPConfig(AP_IP, AP_IP, IPAddress(255, 255, 255, 0));
-    WiFi.softAP(apName.c_str(), settings->apPassword.c_str(), AP_CHANNEL);
+    startAccessPoint();
 
     // Every name points to the device: phones then open the setup page
     dns.setErrorReplyCode(DNSReplyCode::NoError);
@@ -153,8 +208,14 @@ void SetupPortal::addRoutes() {
     server.on("/claude", HTTP_OPTIONS, [this]() { handleExtensionPreflight(); });
     server.on("/music", HTTP_POST, [this]() { handleMusic(); });
     server.on("/music", HTTP_OPTIONS, [this]() { handleExtensionPreflight(); });
-    // Phones check e.g. /generate_204 or /hotspot-detect.html: send them to the page
-    server.onNotFound([this]() { redirectToRoot(); });
+    server.on("/cover", HTTP_POST, [this]() { handleCover(); });
+    server.on("/cover", HTTP_OPTIONS, [this]() { handleExtensionPreflight(); });
+    server.on("/hello", HTTP_GET, [this]() { handleHello(); });
+    // Everything else goes to the page: phones check e.g. /generate_204 or
+    // /hotspot-detect.html, browsers ask for /favicon.ico. A handler that
+    // takes any address, not onNotFound(): the server logs every "not found"
+    // as an error ("request handler not found"), several per phone.
+    server.addHandler(new CatchAllHandler([this]() { redirectToRoot(); }));
     routesAdded = true;
 }
 
@@ -172,7 +233,7 @@ void SetupPortal::startLan(Settings& s) {
         MDNS.addService("http", "tcp", 80);
     }
     lanOn = true;
-    Serial.printf("Settings page: http://desk.local or http://%s\n", WiFi.localIP().toString().c_str());
+    Serial.printf("Settings page: http://desk.lan (or desk.local) or http://%s\n", WiFi.localIP().toString().c_str());
 }
 
 static bool takeFlag(bool& flag) {
@@ -236,6 +297,7 @@ void SetupPortal::end() {
     WiFi.scanDelete();
     WiFi.softAPdisconnect(true);
     WiFi.mode(WIFI_STA);
+    WiFi.setSleep(true);  // Power saving again on the home Wi-Fi
     WiFi.setAutoReconnect(true);
     setState(State::OFF);
     Serial.println("Setup: finished");
@@ -299,6 +361,16 @@ void SetupPortal::loop() {
         case State::CONNECTING: {
             wl_status_t status = WiFi.status();
             unsigned long elapsed = millis() - connectStart;
+            uint8_t refused = lastDisconnectReason;  // Since the last try, 0 = none
+            if (refused != 0) {
+                lastDisconnectReason = 0;            // Counted once
+                lastReason = refused;
+                retryWanted = true;
+                if (refused == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || refused == WIFI_REASON_HANDSHAKE_TIMEOUT ||
+                    refused == WIFI_REASON_AUTH_FAIL) {
+                    passwordRefusals++;
+                }
+            }
             if (status == WL_CONNECTED) {
                 settings->wifiSsid = pendingSsid;
                 settings->wifiPassword = pendingPassword;
@@ -306,12 +378,21 @@ void SetupPortal::loop() {
                 connectedAt = millis();
                 setState(State::CONNECTED);
                 Serial.printf("Setup: connected to %s, settings saved\n", pendingSsid.c_str());
-            } else if (elapsed > CONNECT_TIMEOUT_MS ||
-                       (elapsed > 4000 && (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL))) {
-                failReason = status == WL_NO_SSID_AVAIL ? "network not found" : "check the password";
-                WiFi.disconnect();
+            } else if (elapsed > SETUP_CONNECT_MS || passwordRefusals >= 2) {
+                // Out of time, or the password was refused twice
+                uint8_t reason = lastReason;
+                failReason = failText(reason, status);
+                Serial.printf("Setup: could not connect to %s after %d tries (status %d, reason %u %s)\n",
+                              pendingSsid.c_str(), connectTries, status, reason,
+                              reason ? WiFi.disconnectReasonName((wifi_err_reason_t)reason) : "-");
+                restartAccessPoint();  // Back on its own channel, so the phone can join again
                 setState(State::FAILED);
-                Serial.printf("Setup: could not connect to %s (status %d)\n", pendingSsid.c_str(), status);
+            } else if (retryWanted && millis() - lastTryAt > RETRY_GAP_MS) {
+                // Refused: the ESP32 doesn't try again by itself, so do it here
+                Serial.printf("Setup: %s refused (reason %u %s), trying again\n", pendingSsid.c_str(), lastReason,
+                              WiFi.disconnectReasonName((wifi_err_reason_t)lastReason));
+                retryWanted = false;
+                tryPending();
             }
             break;
         }
@@ -319,6 +400,48 @@ void SetupPortal::loop() {
         default:
             break;
     }
+}
+
+// Short reason for the page and the screen ("Could not connect: ...")
+String SetupPortal::failText(uint8_t reason, wl_status_t status) {
+    switch (reason) {
+        case WIFI_REASON_NO_AP_FOUND:
+            return "network not found";
+        case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+        case WIFI_REASON_HANDSHAKE_TIMEOUT:
+        case WIFI_REASON_AUTH_FAIL:
+        case WIFI_REASON_MIC_FAILURE:
+            return "check the password";
+        case WIFI_REASON_BEACON_TIMEOUT:
+        case WIFI_REASON_AUTH_EXPIRE:
+        case WIFI_REASON_ASSOC_EXPIRE:
+        case WIFI_REASON_ASSOC_FAIL:
+            return "the router didn't answer, move closer";
+        case 0:
+            return status == WL_NO_SSID_AVAIL ? "network not found" : "the router didn't answer";
+        default:
+            return "the router refused it (reason " + String(reason) + ")";
+    }
+}
+
+// Start the setup Wi-Fi again on its own channel. While trying a home
+// network the radio moves to that network's channel, and after a failed
+// attempt the setup Wi-Fi can stay there where phones can't join it.
+void SetupPortal::restartAccessPoint() {
+    WiFi.disconnect();
+    WiFi.softAPdisconnect(false);
+    startAccessPoint();
+}
+
+// The setup Wi-Fi itself. The radio doesn't sleep while it is on: with the
+// power saving the phone's answers got lost (it asked for its address again
+// and again and never reached the page). Changing the AP to 20 MHz while it
+// runs made that worse, so the ESP32's default width stays.
+void SetupPortal::startAccessPoint() {
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.setSleep(false);
+    WiFi.softAPConfig(AP_IP, AP_IP, IPAddress(255, 255, 255, 0));
+    WiFi.softAP(apName.c_str(), settings->apPassword.c_str(), AP_CHANNEL, 0, AP_MAX_PHONES);
 }
 
 // Switching the home Wi-Fi from the settings page: try the new network,
@@ -363,7 +486,7 @@ void SetupPortal::loopSwitch() {
             break;
     }
 
-    // desk.local has to be announced again on the (new) network
+    // desk.local (mDNS) has to be announced again on the (new) network
     if (mdnsRestart && WiFi.status() == WL_CONNECTED) {
         restartMdns();
         mdnsRestart = false;
@@ -447,11 +570,18 @@ void SetupPortal::readScan(int found) {
         if (existing >= 0) {
             if (rssi > networks[existing].rssi) {
                 networks[existing].rssi = rssi;
+                networks[existing].channel = uint8_t(WiFi.channel(i));
+                memcpy(networks[existing].bssid, WiFi.BSSID(i), 6);
             }
             continue;
         }
         if (networkCount < MAX_NETWORKS) {
-            networks[networkCount++] = {ssid, rssi, WiFi.encryptionType(i) == WIFI_AUTH_OPEN};
+            Network& n = networks[networkCount++];
+            n.ssid = ssid;
+            n.rssi = rssi;
+            n.open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
+            n.channel = uint8_t(WiFi.channel(i));
+            memcpy(n.bssid, WiFi.BSSID(i), 6);
         }
     }
     for (int i = 1; i < networkCount; i++) {
@@ -536,11 +666,12 @@ void SetupPortal::redirectToRoot() {
 
 void SetupPortal::handleRoot() {
     if (state == State::OFF) {
-        handleSettings();  // On the home Wi-Fi: http://desk.local
+        handleSettings();  // On the home Wi-Fi: http://desk.lan
         return;
     }
 
-    // First setup: Wi-Fi only, everything else is on desk.local afterwards
+    // First setup: Wi-Fi only, everything else is on desk.lan afterwards
+    Serial.println("Setup: page opened");
     if (scanning) {
         sendScanning("/");  // "Refresh" was tapped
         return;
@@ -662,12 +793,38 @@ void SetupPortal::handleSave() {
 
     pendingSsid = ssid;
     pendingPassword = password;
+    pendingChannel = 0;
+    for (int i = 0; i < networkCount; i++) {
+        if (networks[i].ssid == ssid) {
+            pendingChannel = networks[i].channel;
+            memcpy(pendingBssid, networks[i].bssid, 6);
+        }
+    }
     connectStart = millis();
-    WiFi.disconnect();
-    WiFi.begin(pendingSsid.c_str(), pendingPassword.c_str());
+    connectTries = 0;
+    passwordRefusals = 0;
+    retryWanted = false;
+    lastReason = 0;
+    Serial.printf("Setup: Connect pressed, trying %s (channel %u)\n", ssid.c_str(), pendingChannel);
+    tryPending();
     setState(State::CONNECTING);
 
     handleStatus();
+}
+
+// One try to join the network typed on the setup page. Every other try goes
+// straight to the router found in the scan (its channel), the others search
+// all channels, in case the router moved.
+void SetupPortal::tryPending() {
+    connectTries++;
+    lastTryAt = millis();
+    WiFi.disconnect();
+    lastDisconnectReason = 0;
+    if (pendingChannel != 0 && connectTries % 2 == 1) {
+        WiFi.begin(pendingSsid.c_str(), pendingPassword.c_str(), pendingChannel, pendingBssid);
+    } else {
+        WiFi.begin(pendingSsid.c_str(), pendingPassword.c_str());
+    }
 }
 
 void SetupPortal::handleStatus() {
@@ -675,14 +832,14 @@ void SetupPortal::handleStatus() {
     switch (state) {
         case State::CONNECTING:
             sendStatusPage(nullptr, "Connecting...",
-                           "Joining " + name + ". This takes up to 20 seconds. Your phone may drop the setup "
+                           "Joining " + name + ". This takes up to 30 seconds. Your phone may drop the setup "
                            "Wi-Fi for a moment; the display shows the result.",
                            "", 2);
             return;
         case State::CONNECTED:
             sendStatusPage(ICON_CHECK, "All set",
                            "Connected to " + name + ". Join " + name + " with your phone and open "
-                           "<b>desk.local</b> for widgets, weather city and calendar.",
+                           "<b>desk.lan</b> for widgets, weather city and calendar.",
                            "");
             return;
         case State::FAILED:
@@ -705,7 +862,7 @@ const char* const PAGE_SUMMARIES[PAGE_KIND_COUNT] = {
     "Clock, weather, indoor, next event",
     "Your events by day or week",
     "Spot price, today and tomorrow",
-    "What YouTube Music plays",
+    "What YouTube Music or Spotify plays",
     "Focus timer",
 };
 const char* const PAGE_DESCRIPTIONS[PAGE_KIND_COUNT] = {
@@ -891,7 +1048,7 @@ void SetupPortal::handleWidgetsSave() {
     server.send(200, "text/plain", "ok");
 }
 
-// ---------- Settings on the home Wi-Fi (desk.local) ----------
+// ---------- Settings on the home Wi-Fi (desk.lan) ----------
 
 namespace {
 
@@ -1181,7 +1338,7 @@ void SetupPortal::handleWifiSave() {
             ". Check the password.</p><a class=btn href=/wifi>Try again</a></div>";
     body += "<div data-k=g><div class=icon>" + String(ICON_CHECK) + "</div><h1>Display moved</h1>"
             "<p class=sub>The display is probably on " + name + " now. Connect your phone to " + name +
-            " and open <b>desk.local</b>.</p></div>";
+            " and open <b>desk.lan</b>.</p></div>";
     body += "</div><script>";
     body += SWITCH_SCRIPT;
     body += "</script>";
@@ -1209,9 +1366,17 @@ void SetupPortal::allowExtension() {
     }
     server.sendHeader("Access-Control-Allow-Origin", origin);
     server.sendHeader("Vary", "Origin");
-    server.sendHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+    server.sendHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     server.sendHeader("Access-Control-Allow-Headers", "Content-Type");
     server.sendHeader("Access-Control-Allow-Private-Network", "true");
+}
+
+// The extension looks for the display on the network with this: any other
+// device answers something else (or nothing)
+void SetupPortal::handleHello() {
+    allowExtension();
+    server.send(200, "application/json",
+                "{\"device\":\"desk-display\",\"ip\":\"" + WiFi.localIP().toString() + "\"}");
 }
 
 void SetupPortal::handleExtensionPreflight() {
@@ -1261,7 +1426,29 @@ void SetupPortal::handleMusic() {
     }
     nowPlaying = song;
     nowPlayingReceived = true;
-    server.send(200, "text/plain", "ok");
+    // Tells the extension whether to send this song's cover (e.g. after a restart)
+    bool haveCover = song.title[0] == '\0' || (coverTitle == song.title && coverArtist == song.artist);
+    server.send(200, "application/json", haveCover ? "{\"cover\":true}" : "{\"cover\":false}");
+}
+
+void SetupPortal::handleCover() {
+    allowExtension();
+    if (!requireJson()) {
+        return;
+    }
+    std::unique_ptr<Cover> cover(new (std::nothrow) Cover());
+    if (!cover) {
+        server.send(503, "text/plain", "no memory for the cover");
+        return;
+    }
+    if (!parseCover(server.arg("plain").c_str(), *cover)) {
+        server.send(400, "text/plain", "expected {\"title\":\"...\",\"artist\":\"...\",\"size\":200,\"bits\":\"<base64>\"}");
+        return;
+    }
+    coverTitle = cover->title;
+    coverArtist = cover->artist;
+    receivedCover = std::move(cover);
+    server.send(200, "application/json", "{\"cover\":true}");
 }
 
 // ---------- QR code ----------

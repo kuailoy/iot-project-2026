@@ -19,7 +19,7 @@ const char* const QUERY =
 bool fetchContributions(const char* token, GitHubContributions& out, String& error, bool& tokenRefused) {
     tokenRefused = false;
     if (token == nullptr || token[0] == '\0') {
-        error = "no GitHub token: add it on the settings page (desk.local)";
+        error = "no GitHub token: add it on the settings page (desk.lan)";
         return false;
     }
 
@@ -41,7 +41,7 @@ bool fetchContributions(const char* token, GitHubContributions& out, String& err
     int status = http.POST(QUERY);
     tokenRefused = status == 401;  // Wrong, expired or revoked
     if (status != HTTP_CODE_OK) {
-        error = status == 401 ? String("the token was refused (HTTP 401): check it on desk.local")
+        error = status == 401 ? String("the token was refused (HTTP 401): check it on desk.lan")
               : status > 0    ? String("HTTP ") + status
                               : HTTPClient::errorToString(status);
         http.end();

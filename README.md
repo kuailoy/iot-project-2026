@@ -79,15 +79,29 @@ On the first start (no home Wi-Fi saved) the screen shows a QR code and three st
    (its password is on the screen too, made once on the first start).
 2. The phone opens the setup page by itself. If it doesn't, open `http://192.168.4.1`.
 3. Choose the home Wi-Fi, type its password, then "Connect".
-   The device tries the network; if it works it is saved and the device goes to the Home page,
+   The device tries the network; if it works it is saved and the device restarts on it (a few seconds) and opens Home,
    otherwise the page and the screen say what went wrong.
 
 This page is only for the first setup (or when the saved Wi-Fi is gone: menu → Settings → press the knob).
 Everything else is on the settings page below.
 
-## Settings page (desk.local)
+**Testing the first setup:** set `-D FIRST_SETUP=1` in `platformio.ini` and upload. The first start after the upload
+forgets the saved settings (Wi-Fi, pages, city) and turns the device off, like a new device in its box (no power used
+until it is needed). To turn it on, **hold the touch button and press the knob** (in either order); then the welcome
+and setup screen comes up. A touch alone (e.g. while it is packed) or plugging it in sends it back to sleep; the screen
+says what to do. Without a knob connected, a touch is enough.
+The calendar link and the GitHub token are kept. Restarts after that keep the new setup; every new upload starts it again.
+Set it back to 0 for normal firmware, which keeps the settings.
+Code: `tools/build_stamp.py` (a new stamp for every build), `SettingsStore::load()` in `src/app/Settings.cpp`,
+`initWiFi()`, `firstStartCombo()` in `src/main.cpp`.
 
-With the phone on the same Wi-Fi, open `http://desk.local` (or the IP / QR code from menu → Settings):
+## Settings page (desk.lan)
+
+With the phone on the same Wi-Fi, open `http://desk.lan` (or the IP / QR code from menu → Settings).
+`desk.lan` works when the router puts its devices' names in DNS (the device tells it the name `desk`);
+many routers do (OpenWrt and others that use `.lan`), a phone hotspot doesn't. `http://desk.local` (mDNS) works too, and the IP always works.
+
+On the page:
 
 - **Pages**: the pages the touch button goes through; add, remove and arrange them (see below)
 - **Weather city**: search by name (OpenWeatherMap geocoding, uses `WEATHER_API_KEY`) and pick one of the matches
@@ -109,7 +123,7 @@ Code: `src/services/SetupPortal.cpp` (setup Wi-Fi, web page), `src/ui/pages/Setu
 ## Pages
 
 The touch button goes through a list of pages in order, then back to the first. The list is set on the settings page
-(`http://desk.local` → Pages). It can hold:
+(`http://desk.lan` → Pages). It can hold:
 - **Dedicated pages**, each at most once. Their layout is fixed:
   - **Home**: clock, weather, indoor, next event;
   - **Calendar**;
@@ -155,7 +169,7 @@ The Wi-Fi connects straight to the router and channel it used last time, without
 Downloads run in a task of their own (`src/services/Downloader.*`), so the controls never wait for the network.
 Code: `powerOff()` and the touch handling in `handleInput()` in `src/main.cpp` (tap or hold: `src/app/PressGesture.h`), `src/ui/pages/PowerOffPage.cpp`.
 A tap now acts when the finger is lifted (so a hold isn't also a tap).
-Its layout is edited on the settings page (`http://desk.local` → Widgets).
+Its layout is edited on the settings page (`http://desk.lan` → Widgets).
 The editor works like a phone home screen: drag widgets to reorder them, tap one to change its size (Small 1×1, Medium 2×1, Large 2×2, Wide 4×1), move it or remove it, and add new ones.
 Widgets: clock, date, weather, indoor (temperature, humidity, CO2), CO2, next event, today's events, Claude usage, electricity price.
 The large and wide weather widgets also show feels like, wind (m/s and where it comes from), sunrise and sunset,
@@ -174,17 +188,19 @@ only the numbers to the display (`POST /claude`). Setup: `tools/desk-extension/R
 
 **Electricity widget**: the spot price now and whether it is cheap; bigger sizes add the day's chart and the cheapest 3 hours.
 
-**Now playing widget** and the **Music** page (menu → Music): what YouTube Music plays in your browser, with the time into the song (the Music page also has a progress bar),
+**Now playing widget** and the **Music** page (menu → Music): what YouTube Music or Spotify's web player plays in your browser (title, artist, album, cover),
 sent by the same Chrome extension (`POST /music`). Setup: `tools/desk-extension/README.md`.
+The Music page also shows the album cover, dithered to black and white by the extension (`POST /cover`, 200 × 200);
+the Now playing widget shows it smaller in the M, L and W sizes (S has no room).
 Song titles are made plain ASCII on the device (`src/app/PlainText.*`): accents dropped, Cyrillic in Latin letters,
 emoji left out.
-Code: `src/services/NowPlaying.*` (message), `src/app/MusicData.h`, `src/ui/pages/MusicPage.cpp`, `drawMusic()` in `src/ui/pages/WidgetPage.cpp`.
+Code: `src/services/NowPlaying.*` (song and cover messages), `src/app/MusicData.h`, `tools/desk-extension/cover.js`, `src/ui/pages/MusicPage.cpp`, `drawMusic()` in `src/ui/pages/WidgetPage.cpp`.
 
 **GitHub widget**: your contribution graph of the last year, like on your GitHub profile (a column per week, Sunday at the top).
 The screen has no greens, so busier days are bigger black squares and days without contributions are small dots.
 Next to it: contributions today, in the last year, and the current streak (the large size shows the last two as big numbers).
 It needs a GitHub personal access token: github.com → Settings → Developer settings → Personal access tokens.
-A fine-grained token without any permissions is enough (public contributions); paste it on the settings page (`desk.local`),
+A fine-grained token without any permissions is enough (public contributions); paste it on the settings page (`desk.lan`),
 or set `GITHUB_TOKEN` in `.env.local`. The GraphQL API is asked every 30 minutes.
 Code: `src/services/GitHubService.cpp` (download), `GitHubParser.cpp` (answer), `src/app/GitHubData.h`, `drawGitHub()` in `src/ui/pages/WidgetPage.cpp`.
 
@@ -197,7 +213,7 @@ Code: `src/app/WidgetLayout.*` (layout), `src/ui/pages/WidgetPage.cpp` (drawing)
 The device reads any calendar that has an iCal (`.ics` / `webcal://`) link: Tuudo, Google, Outlook, Apple.
 
 1. Get the link. Tuudo: the calendar sync link. Google: Settings → your calendar → "Secret address in iCal format".
-2. Paste it on the settings page (`desk.local`). Keep it private: anyone with the link can read the calendar.
+2. Paste it on the settings page (`desk.lan`). Keep it private: anyone with the link can read the calendar.
    After saving, the page only shows the link's site; leave the field empty to keep it.
    `CALENDAR_ICS_URL` in `.env.local` is only used until a link is saved there.
 3. The calendar is downloaded every 30 minutes, and when you hold the knob on the Home page.

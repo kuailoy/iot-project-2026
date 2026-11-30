@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdio.h>
+#include <string.h>
 
 #include "AppData.h"
 
@@ -17,30 +18,20 @@ inline bool active(const AppData& data) {
            data.epoch - data.musicUpdated <= MUSIC_STALE_S;
 }
 
+// "YouTube Music" / "Spotify": where the (last) song plays
+inline const char* sourceName(const AppData& data) {
+    return data.musicSource == MUSIC_SPOTIFY ? "Spotify" : "YouTube Music";
+}
+
+// The cover that came belongs to the current song
+inline bool hasCover(const AppData& data) {
+    return data.musicCoverValid && strcmp(data.musicCoverTitle, data.musicTitle) == 0 &&
+           strcmp(data.musicCoverArtist, data.musicArtist) == 0;
+}
+
 // A song was seen before: shown as "last played" while nothing is active
 inline bool hasLast(const AppData& data) {
     return data.musicValid && data.musicTitle[0] != '\0';
-}
-
-// Seconds into the song now: counted on from the last message while playing
-inline int position(const AppData& data) {
-    long seconds = data.musicPosition;
-    if (data.musicPlaying && data.epoch > data.musicUpdated) {
-        seconds += long(data.epoch - data.musicUpdated);
-    }
-    if (data.musicDuration > 0 && seconds > data.musicDuration) {
-        seconds = data.musicDuration;
-    }
-    return int(seconds);
-}
-
-// "1:42", "1:02:03"
-inline void formatTime(char* text, size_t size, int seconds) {
-    if (seconds >= 3600) {
-        snprintf(text, size, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
-    } else {
-        snprintf(text, size, "%d:%02d", seconds / 60, seconds % 60);
-    }
 }
 
 }

@@ -551,20 +551,101 @@ static void playSong(AppData& data, const char* json, long ago) {
     data.musicValid = true;
     data.musicOpen = song.title[0] != '\0';
     data.musicPlaying = song.playing;
+    data.musicSource = song.source;
     strcpy(data.musicTitle, song.title);
     strcpy(data.musicArtist, song.artist);
     strcpy(data.musicAlbum, song.album);
-    data.musicPosition = song.position;
-    data.musicDuration = song.duration;
     data.musicUpdated = data.epoch - ago;
+}
+
+// A made-up cover: a record (black disc with grooves and a white label) on a
+// grey background, dithered like the extension does (Bayer here, for short)
+static void makeTestCover(uint8_t* bits) {
+    static const uint8_t BAYER[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    memset(bits, 0, MUSIC_COVER_BYTES);
+    for (int y = 0; y < MUSIC_COVER_SIZE; y++) {
+        for (int x = 0; x < MUSIC_COVER_SIZE; x++) {
+            float dx = x - 100.0f, dy = y - 100.0f;
+            float r = sqrtf(dx * dx + dy * dy);
+            float gray = 0.45f + 0.4f * y / MUSIC_COVER_SIZE;  // Light from the top
+            if (r < 84) {
+                gray = (int(r) % 6 == 0) ? 0.35f : 0.05f;      // Grooves
+            }
+            if (r < 26) {
+                gray = 0.95f;                                  // Label
+            }
+            if (r < 4) {
+                gray = 0.0f;                                   // Hole
+            }
+            bool black = gray * 16 <= BAYER[y % 4][x % 4];
+            if (black) {
+                int i = y * MUSIC_COVER_SIZE + x;
+                bits[i / 8] |= uint8_t(0x80 >> (i % 8));
+            }
+        }
+    }
+}
+
+static std::string toBase64(const uint8_t* data, size_t size) {
+    static const char* CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    for (size_t i = 0; i < size; i += 3) {
+        uint32_t n = uint32_t(data[i]) << 16 | (i + 1 < size ? uint32_t(data[i + 1]) << 8 : 0) |
+                     (i + 2 < size ? data[i + 2] : 0);
+        out += CHARS[n >> 18 & 63];
+        out += CHARS[n >> 12 & 63];
+        out += i + 1 < size ? CHARS[n >> 6 & 63] : '=';
+        out += i + 2 < size ? CHARS[n & 63] : '=';
+    }
+    return out;
+}
+
+static std::string coverJson(const char* title, const char* artist, int size, const std::string& bits) {
+    return std::string("{\"title\":\"") + title + "\",\"artist\":\"" + artist + "\",\"size\":" +
+           std::to_string(size) + ",\"bits\":\"" + bits + "\"}";
+}
+
+static void checkCover(AppData& data) {
+    static Cover cover;
+    static uint8_t bits[MUSIC_COVER_BYTES];
+    makeTestCover(bits);
+    std::string encoded = toBase64(bits, sizeof(bits));
+
+    check(parseCover(coverJson("Fourth of July", "Sufjan Stevens", MUSIC_COVER_SIZE, encoded).c_str(), cover) &&
+              memcmp(cover.bits, bits, sizeof(bits)) == 0 && strcmp(cover.title, "Fourth of July") == 0,
+          "a cover is read bit for bit");
+    check(!parseCover(coverJson("x", "y", 100, encoded).c_str(), cover), "a cover of another size is refused");
+    check(!parseCover(coverJson("x", "y", MUSIC_COVER_SIZE, encoded.substr(0, 4000)).c_str(), cover),
+          "a cut-off cover is refused");
+    check(!parseCover(coverJson("x", "y", MUSIC_COVER_SIZE, "#" + encoded.substr(1)).c_str(), cover),
+          "broken base64 is refused");
+    check(!parseCover(coverJson("", "y", MUSIC_COVER_SIZE, encoded).c_str(), cover), "a cover without a song is refused");
+    check(parseCover(coverJson("Beyonc\xC3\xA9", "", MUSIC_COVER_SIZE, encoded).c_str(), cover) &&
+              strcmp(cover.title, "Beyonce") == 0,
+          "the cover's title is made plain like the song's");
+
+    // Shown only with its own song
+    playSong(data, "{\"title\":\"Fourth of July\",\"artist\":\"Sufjan Stevens\",\"playing\":true}", 0);
+    data.musicCoverValid = true;
+    strcpy(data.musicCoverTitle, "Fourth of July");
+    strcpy(data.musicCoverArtist, "Sufjan Stevens");
+    check(MusicData::hasCover(data), "the cover belongs to the song playing");
+    playSong(data, "{\"title\":\"Hey Jude\",\"artist\":\"The Beatles\",\"playing\":true}", 0);
+    check(!MusicData::hasCover(data), "another song: no cover");
 }
 
 static void checkNowPlaying(AppData data) {
     int failedBefore = checksFailed;
     NowPlaying song;
+    checkCover(data);
 
     check(!parseNowPlaying("{\"artist\":\"x\"}", song), "a message without title or state is refused");
     check(!parseNowPlaying("not json", song), "not JSON is refused");
+    check(parseNowPlaying("{\"title\":\"x\",\"playing\":true,\"source\":\"spotify\"}", song) &&
+              song.source == MUSIC_SPOTIFY,
+          "a Spotify song is marked as Spotify");
+    check(parseNowPlaying("{\"title\":\"x\",\"playing\":true}", song) && song.source == MUSIC_YOUTUBE,
+          "no source (older extension): YouTube Music");
     check(parseNowPlaying("{\"title\":\"Beyonc\xC3\xA9\",\"playing\":false}", song) &&
               strcmp(song.title, "Beyonce") == 0,
           "what the extension didn't make plain is converted here");
@@ -572,21 +653,13 @@ static void checkNowPlaying(AppData data) {
               song.position == 200,
           "the position is kept inside the song");
 
-    playSong(data, "{\"title\":\"x\",\"playing\":true,\"position\":100,\"duration\":200}", 40);
-    check(MusicData::active(data) && MusicData::position(data) == 140, "playing: the time counts on");
-    data.musicPlaying = false;
-    check(MusicData::position(data) == 100, "paused: the time stays");
-    data.musicPlaying = true;
+    playSong(data, "{\"title\":\"x\",\"playing\":true}", 40);
+    check(MusicData::active(data), "a song that just came is active");
     data.musicUpdated = data.epoch - 59;
-    check(MusicData::position(data) == 159 && MusicData::active(data), "still active just before the timeout");
+    check(MusicData::active(data), "still active just before the timeout");
     data.musicUpdated = data.epoch - MUSIC_STALE_S - 1;
     check(!MusicData::active(data) && MusicData::hasLast(data), "no message for a while: nothing plays");
-    playSong(data, "{\"title\":\"x\",\"playing\":true,\"position\":190,\"duration\":200}", 50);
-    check(MusicData::position(data) == 200, "the time stops at the end of the song");
 
-    char text[16];
-    MusicData::formatTime(text, sizeof(text), 3723);
-    check(strcmp(text, "1:02:03") == 0, "hours in long times");
 
     // Plain ASCII for the display's fonts
     char plain[64];
@@ -636,6 +709,30 @@ static void saveMusicPages(GFXcanvas1& canvas, const AppData& source) {
     canvas.fillScreen(COLOR_BG);
     page.draw(canvas, data);
     savePbm(canvas, "out/music.pbm");
+
+    // The same song with its cover
+    data.musicCoverValid = true;
+    strcpy(data.musicCoverTitle, data.musicTitle);
+    strcpy(data.musicCoverArtist, data.musicArtist);
+    makeTestCover(data.musicCover);
+    canvas.fillScreen(COLOR_BG);
+    page.draw(canvas, data);
+    savePbm(canvas, "out/music-cover.pbm");
+    setWidgets(data, "music:L,music:M,music:S,music:W");
+    canvas.fillScreen(COLOR_BG);
+    widgets.draw(canvas, data);
+    savePbm(canvas, "out/home2-music-cover.pbm");
+
+    // From Spotify's web player
+    data.musicSource = MUSIC_SPOTIFY;
+    canvas.fillScreen(COLOR_BG);
+    page.draw(canvas, data);
+    savePbm(canvas, "out/music-spotify.pbm");
+    canvas.fillScreen(COLOR_BG);
+    widgets.draw(canvas, data);
+    savePbm(canvas, "out/home2-music-spotify.pbm");
+    data.musicSource = MUSIC_YOUTUBE;
+    data.musicCoverValid = false;
     setWidgets(data, "music:L,music:M,music:S,music:W");
     canvas.fillScreen(COLOR_BG);
     widgets.draw(canvas, data);
@@ -1280,6 +1377,9 @@ int main() {
     canvas.fillScreen(COLOR_BG);
     off.draw(canvas, nullptr);
     savePbm(canvas, "out/power-off-no-time.pbm");
+    canvas.fillScreen(COLOR_BG);
+    off.draw(canvas, nullptr, true);
+    savePbm(canvas, "out/power-off-first-start.pbm");
 
     savePomodoroPages(canvas, data);
     saveCalendarPages(canvas, data);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include <Arduino.h>
 #include <DNSServer.h>
 #include <WebServer.h>
@@ -24,7 +26,7 @@
 // page waits for slow work: Wi-Fi scans run in the background and the city
 // search in main.cpp's download task, while the page shows a spinner.
 //
-// All other settings are on the home Wi-Fi at http://desk.local (or the
+// All other settings are on the home Wi-Fi at http://desk.lan (or the
 // device's IP), see startLan(): widgets of the second home page, weather
 // city, calendar link, and changing the Wi-Fi (falls back to the old one).
 //
@@ -50,7 +52,7 @@ public:
     // Stop the setup Wi-Fi. The home Wi-Fi stays connected if it is.
     void end();
 
-    // Serve the settings pages on the home Wi-Fi (http://desk.local).
+    // Serve the settings pages on the home Wi-Fi (http://desk.lan).
     // Call once connected; does nothing while the setup Wi-Fi is on.
     void startLan(Settings& settings);
     bool lanRunning() const { return lanOn; }
@@ -78,6 +80,8 @@ public:
     // What YouTube Music plays, sent by the browser extension (POST /music).
     // True once per new message.
     bool takeNowPlaying(NowPlaying& song);
+    // A new album cover (POST /cover), or nullptr; once per cover
+    std::unique_ptr<Cover> takeCover() { return std::move(receivedCover); }
 
     // Call often from loop()
     void loop();
@@ -100,6 +104,8 @@ private:
         String ssid;
         int rssi;
         bool open;
+        uint8_t channel;    // Of the strongest router with this name
+        uint8_t bssid[6];
     };
     static constexpr int MAX_NETWORKS = 20;
 
@@ -117,6 +123,9 @@ private:
     unsigned long claudeAtMs = 0;   // When the last numbers came, 0 = never
     NowPlaying nowPlaying;
     bool nowPlayingReceived = false;
+    std::unique_ptr<Cover> receivedCover;
+    String coverTitle;   // Song of the last cover, so /music can say if it is needed
+    String coverArtist;
 
     // City search (see takeCitySearch)
     String cityQuery;              // What the page asks for now
@@ -136,6 +145,12 @@ private:
     bool mdnsRestart = false;
     void loopSwitch();
     void restartMdns();
+
+    // Why the last home Wi-Fi attempt failed (Wi-Fi task writes it), 0 = no answer yet
+    static volatile uint8_t lastDisconnectReason;
+    static String failText(uint8_t reason, wl_status_t status);
+    void restartAccessPoint();
+    void startAccessPoint();
     Settings* settings = nullptr;
 
     State state = State::OFF;
@@ -159,6 +174,16 @@ private:
     unsigned long connectStart = 0;
     unsigned long connectedAt = 0;
     String failReason;
+    // Tries of the first setup (see tryPending): the router from the scan,
+    // to try it directly on its channel
+    uint8_t pendingChannel = 0;     // 0 = not in the scan list
+    uint8_t pendingBssid[6] = {};
+    int connectTries = 0;
+    int passwordRefusals = 0;       // Refusals that point at the password
+    bool retryWanted = false;       // Refused, try again after RETRY_GAP_MS
+    unsigned long lastTryAt = 0;
+    uint8_t lastReason = 0;         // The last refusal of this attempt
+    void tryPending();
 
     void setState(State next);
     // Look for networks and wait for the list (2-4 s): only when the setup starts
@@ -184,6 +209,8 @@ private:
     void handleClaude();
     void handleExtensionPreflight();  // CORS question before /claude and /music
     void handleMusic();
+    void handleCover();
+    void handleHello();     // GET /hello: "I am the desk display", for the extension's search
     void allowExtension();  // CORS headers for the Chrome extensions only
     bool requireJson();     // false (and an answer sent) if the body is not JSON
     // Network list and password fields, shared by setup and the Wi-Fi page

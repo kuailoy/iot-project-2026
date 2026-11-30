@@ -64,7 +64,7 @@ void UI::onPress() {
         return;
     }
     if (currentPage == SETTINGS) {
-        // Not on Wi-Fi: start the Wi-Fi setup (otherwise everything is on desk.local)
+        // Not on Wi-Fi: start the Wi-Fi setup (otherwise everything is on desk.lan)
         setupRequested = data->deviceIp[0] == '\0';
         return;
     }
@@ -160,6 +160,14 @@ void UI::onTouchHold() {
 
     offTimeKnown = data->timeValid;
     offTime = data->now;
+    offFirstStart = false;
+    powerOffRequested = true;
+    openPage(OFF);
+}
+
+void UI::turnOffNow(bool firstStart) {
+    offTimeKnown = false;
+    offFirstStart = firstStart;
     powerOffRequested = true;
     openPage(OFF);
 }
@@ -306,7 +314,7 @@ void UI::update() {
             sleepPage.draw(*display, *data);
             break;
         case OFF:
-            powerOffPage.draw(*display, offTimeKnown ? &offTime : nullptr);
+            powerOffPage.draw(*display, offTimeKnown ? &offTime : nullptr, offFirstStart);
             offPageDrawn = true;
             break;
     }
@@ -332,12 +340,6 @@ void UI::enterSleep() {
 
 void UI::openSetup() {
     openPage(SETUP);
-}
-
-void UI::closeSetup() {
-    if (currentPage == SETUP) {
-        openStart();
-    }
 }
 
 bool UI::takeSetupRequest() {

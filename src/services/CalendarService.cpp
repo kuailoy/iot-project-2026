@@ -38,7 +38,7 @@ private:
 int fetchCalendar(const char* url, int32_t firstDay, int32_t lastDay,
                   CalendarEvent* events, int capacity, int32_t& completeUntil, String& error) {
     if (url == nullptr || url[0] == '\0') {
-        error = "No calendar link: add it on the settings page (desk.local)";
+        error = "No calendar link: add it on the settings page (desk.lan)";
         return -1;
     }
 

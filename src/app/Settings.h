@@ -23,8 +23,16 @@ namespace SettingsStore {
 // Load everything. The calendar link and the GitHub token default to
 // CALENDAR_ICS_URL and GITHUB_TOKEN from .env.local until one is saved on
 // the settings page; the city to Kuopio.
-void load(Settings& settings);
+// Returns true on the first start of a FIRST_SETUP=1 upload, when the saved
+// settings were just cleared (main.cpp then turns the device off).
+bool load(Settings& settings);
 
 void save(const Settings& settings);
+
+// FIRST_SETUP=1: after the upload the device stays off until it is turned on
+// with the touch button held and the knob pressed. Kept in flash, so it also
+// survives unplugging. Cleared once it was turned on that way.
+bool waitingForFirstStart();
+void firstStartDone();
 
 }
