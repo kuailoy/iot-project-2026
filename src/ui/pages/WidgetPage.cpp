@@ -684,16 +684,44 @@ static void drawFitted(Adafruit_GFX& gfx, int16_t x, int16_t y, const char* text
     drawText(gfx, x, y, line, font);
 }
 
-// "1:42 / 3:38", or "1:42" without a length (live)
-static void formatProgress(char* text, size_t size, const AppData& data) {
-    char now[12], length[12];
-    MusicData::formatTime(now, sizeof(now), MusicData::position(data));
-    if (data.musicDuration == 0) {
-        strlcpy(text, now, size);
-        return;
+// The album cover (200 x 200 dots) made smaller: each new dot takes how dark
+// its part of the cover is, and is dithered again (Bayer 4 x 4). Just leaving
+// dots out would make stripes, the cover is dithered already.
+static void drawSmallCover(Adafruit_GFX& gfx, int16_t x, int16_t y, int16_t size, const uint8_t* bits) {
+    static const uint8_t BAYER[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    const int src = MUSIC_COVER_SIZE;
+    gfx.fillRect(x, y, size, size, EPD_WHITE);  // Black on white, like a photo
+    for (int ty = 0; ty < size; ty++) {
+        int y0 = ty * src / size;
+        int y1 = (ty + 1) * src / size;
+        for (int tx = 0; tx < size; tx++) {
+            int x0 = tx * src / size;
+            int x1 = (tx + 1) * src / size;
+            int black = 0;
+            for (int sy = y0; sy < y1; sy++) {
+                for (int sx = x0; sx < x1; sx++) {
+                    int i = sy * src + sx;
+                    black += (bits[i >> 3] >> (7 - (i & 7))) & 1;
+                }
+            }
+            int area = (y1 - y0) * (x1 - x0);
+            // Dark share above the threshold of this spot: (BAYER + 0.5) / 16
+            if (black * 32 > (2 * BAYER[ty % 4][tx % 4] + 1) * area) {
+                gfx.drawPixel(x + tx, y + ty, EPD_BLACK);
+            }
+        }
     }
-    MusicData::formatTime(length, sizeof(length), data.musicDuration);
-    snprintf(text, size, "%s / %s", now, length);
+    gfx.drawRect(x, y, size, size, COLOR_FG);
+    gfx.drawRect(x + 1, y + 1, size - 2, size - 2, COLOR_FG);
+}
+
+// The song's cover if it came, else the note
+static void drawArt(Adafruit_GFX& gfx, int16_t x, int16_t y, int16_t size, const AppData& data) {
+    if (MusicData::hasCover(data)) {
+        drawSmallCover(gfx, x, y, size, data.musicCover);
+    } else {
+        drawMusicIcon(gfx, x, y, size, true);
+    }
 }
 
 static void drawMusic(Adafruit_GFX& gfx, const Box& b, const AppData& data) {
@@ -717,31 +745,32 @@ static void drawMusic(Adafruit_GFX& gfx, const Box& b, const AppData& data) {
     }
 
     drawLabel(gfx, b, data.musicPlaying ? "NOW PLAYING" : "PAUSED");
-    formatProgress(text, sizeof(text), data);
 
     if (small) {
-        drawFitted(gfx, b.x + PAD, b.y + 68, data.musicTitle, innerW, FONT_SMALL_BOLD);
-        drawFitted(gfx, b.x + PAD, b.y + 92, data.musicArtist, innerW, FONT_SMALL);
-        drawText(gfx, b.x + PAD, b.y + 120, text, FONT_SMALL);
+        drawFitted(gfx, b.x + PAD, b.y + 76, data.musicTitle, innerW, FONT_SMALL_BOLD);
+        drawFitted(gfx, b.x + PAD, b.y + 102, data.musicArtist, innerW, FONT_SMALL);
         return;
     }
 
     if (b.h >= 200) {
-        // Large: note and source on top, then the song over the full width
-        drawMusicIcon(gfx, b.x + PAD, b.y + 44, 104, true);
+        // Large: cover (or note) and source on top, then the song over the full width
+        drawArt(gfx, b.x + PAD, b.y + 44, 104, data);
         drawText(gfx, b.x + PAD + 124, b.y + 88, "YouTube Music", FONT_SMALL_BOLD);
         drawText(gfx, b.x + PAD + 124, b.y + 114, data.musicPlaying ? "Playing" : "Paused", FONT_BODY);
         bool big = measureText(gfx, data.musicTitle, FONT_TEMP) <= innerW;
         drawFitted(gfx, b.x + PAD, b.y + 184, data.musicTitle, innerW, big ? FONT_TEMP : FONT_BODY);
         drawFitted(gfx, b.x + PAD, b.y + 212, data.musicArtist, innerW, FONT_BODY);
-        drawText(gfx, b.x + PAD, b.y + 244, text, FONT_SMALL);
+        if (data.musicAlbum[0]) {
+            drawFitted(gfx, b.x + PAD, b.y + 240, data.musicAlbum, innerW, FONT_SMALL);
+        }
         return;
     }
 
-    // Medium and wide: note on the left, the song next to it
+    // Medium and wide: cover (or note) on the left, the song next to it.
+    // A cover gets more room than the note in the medium size.
     bool wide = b.w >= 600;
-    int16_t iconSize = wide ? 92 : 64;
-    drawMusicIcon(gfx, b.x + PAD, b.y + 40, iconSize, true);
+    int16_t iconSize = wide ? 92 : MusicData::hasCover(data) ? 88 : 64;
+    drawArt(gfx, b.x + PAD, b.y + 40, iconSize, data);
     int16_t x = b.x + PAD + iconSize + 16;
     int16_t w = b.right() - PAD - x;
     if (wide) {
@@ -751,9 +780,9 @@ static void drawMusic(Adafruit_GFX& gfx, const Box& b, const AppData& data) {
         snprintf(byline, sizeof(byline), data.musicAlbum[0] ? "%s - %s" : "%s", data.musicArtist, data.musicAlbum);
         drawFitted(gfx, x, b.y + 106, byline, w, FONT_BODY);
     } else {
-        drawFitted(gfx, x, b.y + 66, data.musicTitle, w, FONT_BODY);
-        drawFitted(gfx, x, b.y + 90, data.musicArtist, w, FONT_SMALL);
-        drawText(gfx, x, b.y + 116, text, FONT_SMALL);
+        // Title and artist in the middle of the cover's height
+        drawFitted(gfx, x, b.y + 80, data.musicTitle, w, FONT_BODY);
+        drawFitted(gfx, x, b.y + 104, data.musicArtist, w, FONT_SMALL);
     }
 }
 

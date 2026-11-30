@@ -14,8 +14,6 @@ constexpr int16_t ART_Y = 116;       // Square with the cover, or the note
 constexpr int16_t ART_SIZE = MUSIC_COVER_SIZE;
 constexpr int16_t TEXT_X = 294;
 constexpr int16_t TEXT_W = RIGHT - TEXT_X;
-constexpr int16_t BAR_Y = 276;
-constexpr int16_t BAR_H = 12;
 constexpr int16_t ROW_LINE_Y = 338;  // Line above "LAST PLAYED" / "YOUTUBE MUSIC"
 
 static void drawDashedSquare(Adafruit_GFX& gfx, int16_t x, int16_t y, int16_t size) {
@@ -36,28 +34,18 @@ static void drawLine(Adafruit_GFX& gfx, int16_t y, const char* text, const GFXfo
     drawText(gfx, TEXT_X, y, line, font);
 }
 
+// The song next to the cover, centred on it (there is no progress bar: the
+// E-Ink page redraws only once a minute)
 static void drawSong(Adafruit_GFX& gfx, const AppData& data) {
-    char text[16];
-    drawText(gfx, TEXT_X, 138, data.musicPlaying ? "NOW PLAYING" : "PAUSED", FONT_SMALL);
+    const int16_t top = 168;
+    drawText(gfx, TEXT_X, top, data.musicPlaying ? "NOW PLAYING" : "PAUSED", FONT_SMALL);
 
     // Title as big as it fits
     bool big = measureText(gfx, data.musicTitle, FONT_TEMP) <= TEXT_W;
-    drawLine(gfx, 182, data.musicTitle, big ? FONT_TEMP : FONT_BODY);
-    drawLine(gfx, 218, data.musicArtist, FONT_BODY);
+    drawLine(gfx, top + 44, data.musicTitle, big ? FONT_TEMP : FONT_BODY);
+    drawLine(gfx, top + 80, data.musicArtist, FONT_BODY);
     if (data.musicAlbum[0]) {
-        drawLine(gfx, 246, data.musicAlbum, FONT_SMALL);
-    }
-
-    // Progress, counted on by the display between messages
-    int position = MusicData::position(data);
-    MusicData::formatTime(text, sizeof(text), position);
-    drawText(gfx, TEXT_X, BAR_Y + BAR_H + 22, text, FONT_SMALL);
-    if (data.musicDuration > 0) {
-        gfx.drawRect(TEXT_X, BAR_Y, TEXT_W, BAR_H, COLOR_FG);
-        gfx.drawRect(TEXT_X + 1, BAR_Y + 1, TEXT_W - 2, BAR_H - 2, COLOR_FG);
-        gfx.fillRect(TEXT_X, BAR_Y, int32_t(TEXT_W) * position / data.musicDuration, BAR_H, COLOR_FG);
-        MusicData::formatTime(text, sizeof(text), data.musicDuration);
-        drawTextRight(gfx, RIGHT, BAR_Y + BAR_H + 22, text, FONT_SMALL);
+        drawLine(gfx, top + 108, data.musicAlbum, FONT_SMALL);
     }
 }
 

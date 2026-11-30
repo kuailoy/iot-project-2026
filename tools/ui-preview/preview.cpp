@@ -661,9 +661,6 @@ static void checkNowPlaying(AppData data) {
     playSong(data, "{\"title\":\"x\",\"playing\":true,\"position\":190,\"duration\":200}", 50);
     check(MusicData::position(data) == 200, "the time stops at the end of the song");
 
-    char text[16];
-    MusicData::formatTime(text, sizeof(text), 3723);
-    check(strcmp(text, "1:02:03") == 0, "hours in long times");
 
     // Plain ASCII for the display's fonts
     char plain[64];
@@ -722,6 +719,10 @@ static void saveMusicPages(GFXcanvas1& canvas, const AppData& source) {
     canvas.fillScreen(COLOR_BG);
     page.draw(canvas, data);
     savePbm(canvas, "out/music-cover.pbm");
+    setWidgets(data, "music:L,music:M,music:S,music:W");
+    canvas.fillScreen(COLOR_BG);
+    widgets.draw(canvas, data);
+    savePbm(canvas, "out/home2-music-cover.pbm");
     data.musicCoverValid = false;
     setWidgets(data, "music:L,music:M,music:S,music:W");
     canvas.fillScreen(COLOR_BG);

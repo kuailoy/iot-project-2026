@@ -41,13 +41,4 @@ inline int position(const AppData& data) {
     return int(seconds);
 }
 
-// "1:42", "1:02:03"
-inline void formatTime(char* text, size_t size, int seconds) {
-    if (seconds >= 3600) {
-        snprintf(text, size, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60);
-    } else {
-        snprintf(text, size, "%d:%02d", seconds / 60, seconds % 60);
-    }
-}
-
 }

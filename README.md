@@ -186,9 +186,10 @@ only the numbers to the display (`POST /claude`). Setup: `tools/desk-extension/R
 
 **Electricity widget**: the spot price now and whether it is cheap; bigger sizes add the day's chart and the cheapest 3 hours.
 
-**Now playing widget** and the **Music** page (menu → Music): what YouTube Music plays in your browser, with the time into the song (the Music page also has a progress bar),
+**Now playing widget** and the **Music** page (menu → Music): what YouTube Music plays in your browser (title, artist, album, cover),
 sent by the same Chrome extension (`POST /music`). Setup: `tools/desk-extension/README.md`.
-The Music page also shows the album cover, dithered to black and white by the extension (`POST /cover`, 200 × 200).
+The Music page also shows the album cover, dithered to black and white by the extension (`POST /cover`, 200 × 200);
+the Now playing widget shows it smaller in the M, L and W sizes (S has no room).
 Song titles are made plain ASCII on the device (`src/app/PlainText.*`): accents dropped, Cyrillic in Latin letters,
 emoji left out.
 Code: `src/services/NowPlaying.*` (song and cover messages), `src/app/MusicData.h`, `tools/desk-extension/cover.js`, `src/ui/pages/MusicPage.cpp`, `drawMusic()` in `src/ui/pages/WidgetPage.cpp`.
