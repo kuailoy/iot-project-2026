@@ -286,6 +286,7 @@ void initWiFi() {
     // http://desk.lan work. mDNS (SetupPortal) adds http://desk.local.
     // Must be set before the Wi-Fi starts.
     WiFi.setHostname("desk");
+    WiFi.onEvent(onWiFiEvent);  // Logs why a connection fails, also during setup
 
     bool justCleared = SettingsStore::load(settings);
     applyWidgets();
@@ -308,7 +309,6 @@ void initWiFi() {
         startSetup();
         return;
     }
-    WiFi.onEvent(onWiFiEvent);
     connectWiFi();
 }
 
@@ -576,19 +576,23 @@ void updateSetup() {
     }
 
     if (ui.takeSetupCancel()) {
+        // Back to the saved Wi-Fi with a fresh start (see below)
+        Serial.println("Setup: cancelled, restarting on the saved Wi-Fi");
         portal.end();
-        appData.setupActive = false;
-        ui.closeSetup();
-        connectWiFi();  // Back to the saved Wi-Fi
-        return;
+        Serial.flush();
+        delay(200);
+        ESP.restart();
     }
 
     if (portal.finished()) {
+        // Restart instead of going on: after the setup Wi-Fi was turned off
+        // the home connection could stay up but pass no data (no DNS, no
+        // page). A fresh start with the saved Wi-Fi always works.
+        Serial.println("Setup: done, restarting on the new Wi-Fi");
         portal.end();
-        appData.setupActive = false;
-        appData.wifiConnected = WiFi.status() == WL_CONNECTED;
-        ui.closeSetup();
-        downloadNow = true;
+        Serial.flush();
+        delay(200);
+        ESP.restart();
     }
 
 }

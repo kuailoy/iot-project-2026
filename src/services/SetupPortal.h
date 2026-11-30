@@ -136,6 +136,11 @@ private:
     bool mdnsRestart = false;
     void loopSwitch();
     void restartMdns();
+
+    // Why the last home Wi-Fi attempt failed (Wi-Fi task writes it), 0 = no answer yet
+    static volatile uint8_t lastDisconnectReason;
+    static String failText(uint8_t reason, wl_status_t status);
+    void restartAccessPoint();
     Settings* settings = nullptr;
 
     State state = State::OFF;

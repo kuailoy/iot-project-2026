@@ -85,8 +85,24 @@ const char* const ICON_CROSS =
 
 // ---------- Start / stop ----------
 
+volatile uint8_t SetupPortal::lastDisconnectReason = 0;
+
 void SetupPortal::begin(Settings& s) {
     settings = &s;
+
+    // Remember why a home Wi-Fi attempt fails, for the result page
+    static bool eventAdded = false;
+    if (!eventAdded) {
+        WiFi.onEvent(
+            [](WiFiEvent_t, WiFiEventInfo_t info) {
+                uint8_t reason = info.wifi_sta_disconnected.reason;
+                if (reason != WIFI_REASON_ASSOC_LEAVE) {  // Our own disconnect()
+                    lastDisconnectReason = reason;
+                }
+            },
+            ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+        eventAdded = true;
+    }
     if (formToken.length() == 0) {
         formToken = makeToken();
     }
@@ -308,10 +324,12 @@ void SetupPortal::loop() {
                 Serial.printf("Setup: connected to %s, settings saved\n", pendingSsid.c_str());
             } else if (elapsed > CONNECT_TIMEOUT_MS ||
                        (elapsed > 4000 && (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL))) {
-                failReason = status == WL_NO_SSID_AVAIL ? "network not found" : "check the password";
-                WiFi.disconnect();
+                uint8_t reason = lastDisconnectReason;
+                failReason = failText(reason, status);
+                Serial.printf("Setup: could not connect to %s (status %d, reason %u %s)\n", pendingSsid.c_str(),
+                              status, reason, reason ? WiFi.disconnectReasonName((wifi_err_reason_t)reason) : "-");
+                restartAccessPoint();
                 setState(State::FAILED);
-                Serial.printf("Setup: could not connect to %s (status %d)\n", pendingSsid.c_str(), status);
             }
             break;
         }
@@ -319,6 +337,39 @@ void SetupPortal::loop() {
         default:
             break;
     }
+}
+
+// Short reason for the page and the screen ("Could not connect: ...")
+String SetupPortal::failText(uint8_t reason, wl_status_t status) {
+    switch (reason) {
+        case WIFI_REASON_NO_AP_FOUND:
+            return "network not found";
+        case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+        case WIFI_REASON_HANDSHAKE_TIMEOUT:
+        case WIFI_REASON_AUTH_FAIL:
+        case WIFI_REASON_MIC_FAILURE:
+            return "wrong password";
+        case WIFI_REASON_BEACON_TIMEOUT:
+        case WIFI_REASON_AUTH_EXPIRE:
+        case WIFI_REASON_ASSOC_EXPIRE:
+        case WIFI_REASON_ASSOC_FAIL:
+            return "the router didn't answer, move closer";
+        case 0:
+            return status == WL_NO_SSID_AVAIL ? "network not found" : "the router didn't answer";
+        default:
+            return "the router refused it (reason " + String(reason) + ")";
+    }
+}
+
+// Start the setup Wi-Fi again on its own channel. While trying a home
+// network the radio moves to that network's channel, and after a failed
+// attempt the setup Wi-Fi can stay there where phones can't join it.
+void SetupPortal::restartAccessPoint() {
+    WiFi.disconnect();
+    WiFi.softAPdisconnect(false);
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.softAPConfig(AP_IP, AP_IP, IPAddress(255, 255, 255, 0));
+    WiFi.softAP(apName.c_str(), settings->apPassword.c_str(), AP_CHANNEL);
 }
 
 // Switching the home Wi-Fi from the settings page: try the new network,
@@ -664,6 +715,7 @@ void SetupPortal::handleSave() {
     pendingPassword = password;
     connectStart = millis();
     WiFi.disconnect();
+    lastDisconnectReason = 0;
     WiFi.begin(pendingSsid.c_str(), pendingPassword.c_str());
     setState(State::CONNECTING);
 

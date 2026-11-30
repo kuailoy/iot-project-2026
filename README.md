@@ -79,7 +79,7 @@ On the first start (no home Wi-Fi saved) the screen shows a QR code and three st
    (its password is on the screen too, made once on the first start).
 2. The phone opens the setup page by itself. If it doesn't, open `http://192.168.4.1`.
 3. Choose the home Wi-Fi, type its password, then "Connect".
-   The device tries the network; if it works it is saved and the device goes to the Home page,
+   The device tries the network; if it works it is saved and the device restarts on it (a few seconds) and opens Home,
    otherwise the page and the screen say what went wrong.
 
 This page is only for the first setup (or when the saved Wi-Fi is gone: menu → Settings → press the knob).
