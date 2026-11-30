@@ -555,8 +555,6 @@ static void playSong(AppData& data, const char* json, long ago) {
     strcpy(data.musicTitle, song.title);
     strcpy(data.musicArtist, song.artist);
     strcpy(data.musicAlbum, song.album);
-    data.musicPosition = song.position;
-    data.musicDuration = song.duration;
     data.musicUpdated = data.epoch - ago;
 }
 
@@ -655,17 +653,12 @@ static void checkNowPlaying(AppData data) {
               song.position == 200,
           "the position is kept inside the song");
 
-    playSong(data, "{\"title\":\"x\",\"playing\":true,\"position\":100,\"duration\":200}", 40);
-    check(MusicData::active(data) && MusicData::position(data) == 140, "playing: the time counts on");
-    data.musicPlaying = false;
-    check(MusicData::position(data) == 100, "paused: the time stays");
-    data.musicPlaying = true;
+    playSong(data, "{\"title\":\"x\",\"playing\":true}", 40);
+    check(MusicData::active(data), "a song that just came is active");
     data.musicUpdated = data.epoch - 59;
-    check(MusicData::position(data) == 159 && MusicData::active(data), "still active just before the timeout");
+    check(MusicData::active(data), "still active just before the timeout");
     data.musicUpdated = data.epoch - MUSIC_STALE_S - 1;
     check(!MusicData::active(data) && MusicData::hasLast(data), "no message for a while: nothing plays");
-    playSong(data, "{\"title\":\"x\",\"playing\":true,\"position\":190,\"duration\":200}", 50);
-    check(MusicData::position(data) == 200, "the time stops at the end of the song");
 
 
     // Plain ASCII for the display's fonts

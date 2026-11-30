@@ -134,8 +134,6 @@ struct AppData {
     char musicTitle[64] = "";
     char musicArtist[48] = "";
     char musicAlbum[48] = "";
-    uint16_t musicPosition = 0;    // Seconds into the track when the message came
-    uint16_t musicDuration = 0;    // Seconds, 0 = unknown
     time_t musicUpdated = 0;       // When the last message came (UTC)
     // Album cover (POST /cover), shown only while its song is the current one
     // (MusicData::hasCover). 1 bit per pixel, rows top to bottom, 1 = black.

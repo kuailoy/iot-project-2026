@@ -342,12 +342,6 @@ void UI::openSetup() {
     openPage(SETUP);
 }
 
-void UI::closeSetup() {
-    if (currentPage == SETUP) {
-        openStart();
-    }
-}
-
 bool UI::takeSetupRequest() {
     bool requested = setupRequested;
     setupRequested = false;

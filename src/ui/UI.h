@@ -65,7 +65,6 @@ public:
 
     // Wi-Fi setup page (main.cpp runs the SetupPortal behind it)
     void openSetup();
-    void closeSetup();                   // Back to Home
     bool takeSetupRequest();             // Press on the Settings page
     bool takeSettingsOpened();           // Settings page opened: main.cpp fills in the address
     bool takeSetupRestart();             // Hold on the setup page
@@ -74,7 +73,6 @@ public:
     // Show the sleep screen, any input wakes up to Home.
     // Ignored during setup, while turning off and while a Pomodoro timer is running.
     void enterSleep();
-    bool isAsleep() const { return currentPage == SLEEP; }
 
     // Test mode (UI_DEMO_MODE): open the next page, back to Home after the last.
     // On the menu it first selects each line in turn.

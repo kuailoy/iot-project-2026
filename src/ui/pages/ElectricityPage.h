@@ -13,7 +13,6 @@ public:
     void open() { tomorrow = false; }
 
     void toggleDay() { tomorrow = !tomorrow; }
-    bool showsTomorrow() const { return tomorrow; }
 
     void draw(Adafruit_GFX& gfx, const AppData& data);
 

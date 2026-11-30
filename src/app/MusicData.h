@@ -34,16 +34,4 @@ inline bool hasLast(const AppData& data) {
     return data.musicValid && data.musicTitle[0] != '\0';
 }
 
-// Seconds into the song now: counted on from the last message while playing
-inline int position(const AppData& data) {
-    long seconds = data.musicPosition;
-    if (data.musicPlaying && data.epoch > data.musicUpdated) {
-        seconds += long(data.epoch - data.musicUpdated);
-    }
-    if (data.musicDuration > 0 && seconds > data.musicDuration) {
-        seconds = data.musicDuration;
-    }
-    return int(seconds);
-}
-
 }

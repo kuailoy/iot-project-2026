@@ -516,8 +516,6 @@ void applyNowPlaying(const NowPlaying& song) {
         strlcpy(appData.musicTitle, song.title, sizeof(appData.musicTitle));
         strlcpy(appData.musicArtist, song.artist, sizeof(appData.musicArtist));
         strlcpy(appData.musicAlbum, song.album, sizeof(appData.musicAlbum));
-        appData.musicPosition = song.position;
-        appData.musicDuration = song.duration;
     }
     appData.musicUpdated = time(nullptr);
 

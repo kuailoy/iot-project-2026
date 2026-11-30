@@ -90,6 +90,20 @@ const char* const ICON_CROSS =
 
 }  // namespace
 
+// Takes every request no other route took (added last)
+class CatchAllHandler : public RequestHandler {
+public:
+    explicit CatchAllHandler(std::function<void()> handle) : handleFn(handle) {}
+    bool canHandle(HTTPMethod, String) override { return true; }
+    bool handle(WebServer&, HTTPMethod, String) override {
+        handleFn();
+        return true;
+    }
+
+private:
+    std::function<void()> handleFn;
+};
+
 // ---------- Start / stop ----------
 
 volatile uint8_t SetupPortal::lastDisconnectReason = 0;
@@ -197,8 +211,11 @@ void SetupPortal::addRoutes() {
     server.on("/cover", HTTP_POST, [this]() { handleCover(); });
     server.on("/cover", HTTP_OPTIONS, [this]() { handleExtensionPreflight(); });
     server.on("/hello", HTTP_GET, [this]() { handleHello(); });
-    // Phones check e.g. /generate_204 or /hotspot-detect.html: send them to the page
-    server.onNotFound([this]() { redirectToRoot(); });
+    // Everything else goes to the page: phones check e.g. /generate_204 or
+    // /hotspot-detect.html, browsers ask for /favicon.ico. A handler that
+    // takes any address, not onNotFound(): the server logs every "not found"
+    // as an error ("request handler not found"), several per phone.
+    server.addHandler(new CatchAllHandler([this]() { redirectToRoot(); }));
     routesAdded = true;
 }
 

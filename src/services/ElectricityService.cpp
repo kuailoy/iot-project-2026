@@ -38,6 +38,9 @@ int fetchPrices(PricePoint* out, int capacity, String& error) {
     filter[0]["PriceWithTax"] = true;
     JsonDocument doc;
     DeserializationError parseError = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+    // The server has already closed the connection: http.end() would look for
+    // more data on it and log an SSL error (-76). Close it ourselves first.
+    client.stop();
     http.end();
     if (parseError) {
         error = String("price JSON: ") + parseError.c_str();
