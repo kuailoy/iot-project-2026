@@ -8,6 +8,7 @@
 // Layout like assets/UI-figma-E-ink/26_eink-battery-empty-1280x800-trmnl-font 1.png
 class PowerOffPage {
 public:
-    // turnedOffAt = local time when it was turned off, nullptr if the clock wasn't synced
-    void draw(Adafruit_GFX& gfx, const struct tm* turnedOffAt);
+    // turnedOffAt = local time when it was turned off, nullptr if the clock wasn't synced.
+    // firstStart: a new device (FIRST_SETUP), turned on with touch + knob.
+    void draw(Adafruit_GFX& gfx, const struct tm* turnedOffAt, bool firstStart = false);
 };

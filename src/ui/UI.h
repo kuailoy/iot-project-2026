@@ -45,7 +45,8 @@ public:
 
     // Show the "turned off" page (without a time) and power off, as after
     // a touch hold. Used when a FIRST_SETUP=1 upload starts (main.cpp).
-    void turnOffNow();
+    // firstStart: the page says to hold touch and press the knob (FIRST_SETUP)
+    void turnOffNow(bool firstStart);
 
     // Call from updateDisplay(), does nothing if no redraw is needed.
     // Starts the E-Ink update and returns; while the panel is busy, new input
@@ -126,6 +127,7 @@ private:
     bool powerOffRequested = false;
     bool offPageDrawn = false;      // The refresh with the OFF page has started
     bool offTimeKnown = false;
+    bool offFirstStart = false;     // The OFF page shows the first-start hint
     struct tm offTime = {};         // Shown on the page, fixed when turning off
 
     Pomodoro pomodoro;

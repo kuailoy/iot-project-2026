@@ -1384,6 +1384,9 @@ int main() {
     canvas.fillScreen(COLOR_BG);
     off.draw(canvas, nullptr);
     savePbm(canvas, "out/power-off-no-time.pbm");
+    canvas.fillScreen(COLOR_BG);
+    off.draw(canvas, nullptr, true);
+    savePbm(canvas, "out/power-off-first-start.pbm");
 
     savePomodoroPages(canvas, data);
     saveCalendarPages(canvas, data);

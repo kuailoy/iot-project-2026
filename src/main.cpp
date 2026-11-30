@@ -135,6 +135,7 @@ void updateGitHub(bool force);
 void updateCitySearch();
 void applyDownloads();
 void powerOff();
+bool firstStartCombo();
 void showPagesInTurn();
 void connectWiFi();
 void keepWiFi();
@@ -175,6 +176,19 @@ void setup() {
     initSensor();
     initEncoder();
     initTouch();
+
+    // First setup: the device came turned off. Only the touch button held
+    // together with a knob press turns it on; anything else (a touch alone,
+    // plugging it in) sends it back to sleep, the "turned off" page stays.
+    if (SettingsStore::waitingForFirstStart()) {
+        if (!firstStartCombo()) {
+            Serial.println("First start: hold the touch button and press the knob to turn on");
+            powerOff();  // Does not return
+        }
+        Serial.println("First start: turned on");
+        SettingsStore::firstStartDone();
+    }
+
     initWiFi();
     initTime();
     downloader.begin();
@@ -300,7 +314,7 @@ void initWiFi() {
     if (justCleared) {
         Serial.println("FIRST_SETUP: turning off, touch the button for the first setup");
         startOff = true;
-        ui.turnOffNow();
+        ui.turnOffNow(true);
         return;
     }
 
@@ -820,6 +834,24 @@ void applyGitHub(const DownloadJob& job) {
     if (changed || job.force) {
         ui.requestRedraw();
     }
+}
+
+// True if the knob is pressed while the touch button is held, in either
+// order: touch wakes the device, the knob can't (it is on I2C). Waits while
+// touch is held, up to FIRST_START_WAIT_MS. Without a knob, touch alone does.
+bool firstStartCombo() {
+    const unsigned long FIRST_START_WAIT_MS = 10000;
+    if (!encoderFound) {
+        return digitalRead(TOUCH_PIN) == HIGH;
+    }
+    unsigned long start = millis();
+    while (digitalRead(TOUCH_PIN) == HIGH && millis() - start < FIRST_START_WAIT_MS) {
+        if (!rotary.digitalRead(ENCODER_BUTTON_PIN)) {  // Active low
+            return true;
+        }
+        delay(20);
+    }
+    return false;
 }
 
 // Turn off: the "turned off" page is on the screen (E-Ink keeps it without

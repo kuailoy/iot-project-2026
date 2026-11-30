@@ -15,10 +15,17 @@ static void drawPowerIcon(Adafruit_GFX& gfx, int16_t cx, int16_t cy) {
     gfx.fillRoundRect(cx - 3, cy - ICON_R - 12, 7, ICON_R + 6, 3, COLOR_FG);
 }
 
-void PowerOffPage::draw(Adafruit_GFX& gfx, const struct tm* turnedOffAt) {
+void PowerOffPage::draw(Adafruit_GFX& gfx, const struct tm* turnedOffAt, bool firstStart) {
     drawPowerIcon(gfx, CENTER_X, ICON_Y);
 
     drawTextCentered(gfx, CENTER_X, 228, "Turned off", FONT_TEMP);
+    if (firstStart) {
+        // A touch alone doesn't turn it on (e.g. while it is packed)
+        drawTextCentered(gfx, CENTER_X, 267, "Hold the touch button and", FONT_BODY);
+        drawTextCentered(gfx, CENTER_X, 297, "press the knob to turn it on.", FONT_BODY);
+        drawTextCentered(gfx, CENTER_X, 444, "Then set up Wi-Fi with your phone", FONT_SMALL);
+        return;
+    }
     drawTextCentered(gfx, CENTER_X, 267, "Touch the button to turn it on.", FONT_BODY);
 
     if (turnedOffAt != nullptr) {

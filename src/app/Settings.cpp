@@ -64,6 +64,7 @@ bool load(Settings& settings) {
             }
         }
         prefs.putString("stamp", BUILD_STAMP);
+        prefs.putBool("waitOn", true);  // Off until touch + knob (main.cpp)
         cleared = true;
         Serial.println("FIRST_SETUP: settings cleared (calendar link and GitHub token kept)");
     }
@@ -106,6 +107,22 @@ void save(const Settings& settings) {
     prefs.putString("city", settings.cityName);
     prefs.putFloat("lat", settings.cityLat);
     prefs.putFloat("lon", settings.cityLon);
+    prefs.end();
+}
+
+
+bool waitingForFirstStart() {
+    Preferences prefs;
+    prefs.begin(NAMESPACE, true);
+    bool waiting = prefs.getBool("waitOn", false);
+    prefs.end();
+    return waiting;
+}
+
+void firstStartDone() {
+    Preferences prefs;
+    prefs.begin(NAMESPACE, false);
+    prefs.remove("waitOn");
     prefs.end();
 }
 

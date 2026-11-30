@@ -160,12 +160,14 @@ void UI::onTouchHold() {
 
     offTimeKnown = data->timeValid;
     offTime = data->now;
+    offFirstStart = false;
     powerOffRequested = true;
     openPage(OFF);
 }
 
-void UI::turnOffNow() {
+void UI::turnOffNow(bool firstStart) {
     offTimeKnown = false;
+    offFirstStart = firstStart;
     powerOffRequested = true;
     openPage(OFF);
 }
@@ -312,7 +314,7 @@ void UI::update() {
             sleepPage.draw(*display, *data);
             break;
         case OFF:
-            powerOffPage.draw(*display, offTimeKnown ? &offTime : nullptr);
+            powerOffPage.draw(*display, offTimeKnown ? &offTime : nullptr, offFirstStart);
             offPageDrawn = true;
             break;
     }

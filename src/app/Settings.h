@@ -29,4 +29,10 @@ bool load(Settings& settings);
 
 void save(const Settings& settings);
 
+// FIRST_SETUP=1: after the upload the device stays off until it is turned on
+// with the touch button held and the knob pressed. Kept in flash, so it also
+// survives unplugging. Cleared once it was turned on that way.
+bool waitingForFirstStart();
+void firstStartDone();
+
 }

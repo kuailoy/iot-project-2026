@@ -87,11 +87,13 @@ Everything else is on the settings page below.
 
 **Testing the first setup:** set `-D FIRST_SETUP=1` in `platformio.ini` and upload. The first start after the upload
 forgets the saved settings (Wi-Fi, pages, city) and turns the device off, like a new device in its box (no power used
-until it is needed). Touching the button turns it on with the welcome and setup screen.
+until it is needed). To turn it on, **hold the touch button and press the knob** (in either order); then the welcome
+and setup screen comes up. A touch alone (e.g. while it is packed) or plugging it in sends it back to sleep; the screen
+says what to do. Without a knob connected, a touch is enough.
 The calendar link and the GitHub token are kept. Restarts after that keep the new setup; every new upload starts it again.
 Set it back to 0 for normal firmware, which keeps the settings.
 Code: `tools/build_stamp.py` (a new stamp for every build), `SettingsStore::load()` in `src/app/Settings.cpp`,
-`initWiFi()` in `src/main.cpp`.
+`initWiFi()`, `firstStartCombo()` in `src/main.cpp`.
 
 ## Settings page (desk.lan)
 
