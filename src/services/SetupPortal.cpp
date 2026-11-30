@@ -172,7 +172,7 @@ void SetupPortal::startLan(Settings& s) {
         MDNS.addService("http", "tcp", 80);
     }
     lanOn = true;
-    Serial.printf("Settings page: http://desk.local or http://%s\n", WiFi.localIP().toString().c_str());
+    Serial.printf("Settings page: http://desk.lan (or desk.local) or http://%s\n", WiFi.localIP().toString().c_str());
 }
 
 static bool takeFlag(bool& flag) {
@@ -363,7 +363,7 @@ void SetupPortal::loopSwitch() {
             break;
     }
 
-    // desk.local has to be announced again on the (new) network
+    // desk.local (mDNS) has to be announced again on the (new) network
     if (mdnsRestart && WiFi.status() == WL_CONNECTED) {
         restartMdns();
         mdnsRestart = false;
@@ -536,11 +536,11 @@ void SetupPortal::redirectToRoot() {
 
 void SetupPortal::handleRoot() {
     if (state == State::OFF) {
-        handleSettings();  // On the home Wi-Fi: http://desk.local
+        handleSettings();  // On the home Wi-Fi: http://desk.lan
         return;
     }
 
-    // First setup: Wi-Fi only, everything else is on desk.local afterwards
+    // First setup: Wi-Fi only, everything else is on desk.lan afterwards
     if (scanning) {
         sendScanning("/");  // "Refresh" was tapped
         return;
@@ -682,7 +682,7 @@ void SetupPortal::handleStatus() {
         case State::CONNECTED:
             sendStatusPage(ICON_CHECK, "All set",
                            "Connected to " + name + ". Join " + name + " with your phone and open "
-                           "<b>desk.local</b> for widgets, weather city and calendar.",
+                           "<b>desk.lan</b> for widgets, weather city and calendar.",
                            "");
             return;
         case State::FAILED:
@@ -891,7 +891,7 @@ void SetupPortal::handleWidgetsSave() {
     server.send(200, "text/plain", "ok");
 }
 
-// ---------- Settings on the home Wi-Fi (desk.local) ----------
+// ---------- Settings on the home Wi-Fi (desk.lan) ----------
 
 namespace {
 
@@ -1181,7 +1181,7 @@ void SetupPortal::handleWifiSave() {
             ". Check the password.</p><a class=btn href=/wifi>Try again</a></div>";
     body += "<div data-k=g><div class=icon>" + String(ICON_CHECK) + "</div><h1>Display moved</h1>"
             "<p class=sub>The display is probably on " + name + " now. Connect your phone to " + name +
-            " and open <b>desk.local</b>.</p></div>";
+            " and open <b>desk.lan</b>.</p></div>";
     body += "</div><script>";
     body += SWITCH_SCRIPT;
     body += "</script>";

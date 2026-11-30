@@ -64,7 +64,7 @@ void UI::onPress() {
         return;
     }
     if (currentPage == SETTINGS) {
-        // Not on Wi-Fi: start the Wi-Fi setup (otherwise everything is on desk.local)
+        // Not on Wi-Fi: start the Wi-Fi setup (otherwise everything is on desk.lan)
         setupRequested = data->deviceIp[0] == '\0';
         return;
     }
@@ -160,6 +160,12 @@ void UI::onTouchHold() {
 
     offTimeKnown = data->timeValid;
     offTime = data->now;
+    powerOffRequested = true;
+    openPage(OFF);
+}
+
+void UI::turnOffNow() {
+    offTimeKnown = false;
     powerOffRequested = true;
     openPage(OFF);
 }

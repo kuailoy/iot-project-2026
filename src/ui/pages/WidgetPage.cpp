@@ -634,7 +634,7 @@ static void drawGitHub(Adafruit_GFX& gfx, const Box& b, const AppData& data) {
                                                     : "No Wi-Fi";
         drawText(gfx, b.x + PAD, b.y + 72, line, FONT_SMALL_BOLD);
         if (fixOnPhone) {
-            drawText(gfx, b.x + PAD, b.y + 98, small ? "on desk.local" : "on desk.local > Settings", FONT_SMALL);
+            drawText(gfx, b.x + PAD, b.y + 98, small ? "on desk.lan" : "on desk.lan > Settings", FONT_SMALL);
         }
         return;
     }

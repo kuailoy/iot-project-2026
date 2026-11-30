@@ -1,4 +1,4 @@
-/* Style of every page of the device (setup and desk.local, SetupPortal.cpp).
+/* Style of every page of the device (setup and desk.lan, SetupPortal.cpp).
    Served by the device itself at /style.css: the setup Wi-Fi has no internet
    for fonts or images. tools/web_assets.py gzips it into the firmware at
    build time; browsers keep it, so it is only sent once. */

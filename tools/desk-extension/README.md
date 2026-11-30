@@ -10,7 +10,7 @@ One Chrome extension that sends two things from your browser to the desk display
 1. Open `chrome://extensions`, turn on **Developer mode**.
 2. **Load unpacked** → choose this folder (`tools/desk-extension`).
 3. Click the extension's icon and fill in:
-   - **Display address**: `desk.local`, or the display's IP (Menu → Settings on the display).
+   - **Display address**: `desk.lan`, or the display's IP (Menu → Settings on the display).
      Empty means the default in `settings.js`.
    - **Organization ID** (for Claude usage): open claude.ai/settings/usage, DevTools → Network,
      find the request `/api/organizations/<ID>/usage` and copy the ID. Leave it empty to not send Claude usage.

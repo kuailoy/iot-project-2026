@@ -13,6 +13,14 @@
 #define GITHUB_TOKEN ""
 #endif
 
+// Test firmware that starts like a new device (platformio.ini)
+#ifndef FIRST_SETUP
+#define FIRST_SETUP 0
+#endif
+#if FIRST_SETUP
+#include "BuildStamp.h"  // tools/build_stamp.py: a new stamp for every build
+#endif
+
 namespace {
 
 constexpr const char* NAMESPACE = "settings";
@@ -31,9 +39,35 @@ String makePassword() {
 
 namespace SettingsStore {
 
-void load(Settings& settings) {
+bool load(Settings& settings) {
     Preferences prefs;
     prefs.begin(NAMESPACE, false);
+    bool cleared = false;
+
+#if FIRST_SETUP
+    // First start of this upload: forget the settings, so the welcome and Wi-Fi
+    // setup come up like on a new device. The calendar link and the GitHub
+    // token stay (they are long to type again). The stamp is kept, so the
+    // next restarts keep what was set up.
+    if (prefs.getString("stamp", "") != BUILD_STAMP) {
+        const char* const KEEP[] = {"cal", "gh"};
+        String kept[2];
+        bool had[2];
+        for (int i = 0; i < 2; i++) {
+            had[i] = prefs.isKey(KEEP[i]);
+            kept[i] = prefs.getString(KEEP[i], "");
+        }
+        prefs.clear();
+        for (int i = 0; i < 2; i++) {
+            if (had[i]) {
+                prefs.putString(KEEP[i], kept[i]);
+            }
+        }
+        prefs.putString("stamp", BUILD_STAMP);
+        cleared = true;
+        Serial.println("FIRST_SETUP: settings cleared (calendar link and GitHub token kept)");
+    }
+#endif
 
     settings.wifiSsid = prefs.getString("ssid", "");
     settings.wifiPassword = prefs.getString("pass", "");
@@ -57,6 +91,7 @@ void load(Settings& settings) {
         prefs.putString("apPass", settings.apPassword);
     }
     prefs.end();
+    return cleared;
 }
 
 void save(const Settings& settings) {

@@ -53,7 +53,7 @@
 const char* NTP_SERVER = "pool.ntp.org";
 const char* TIME_ZONE = "EET-2EEST,M3.5.0/3,M10.5.0/4";  // Finland, with summer time
 
-// The weather city is chosen on the settings page (desk.local).
+// The weather city is chosen on the settings page (desk.lan).
 // How often weather, calendar, prices and GitHub are downloaded: app/FetchSchedule.h
 
 const unsigned long SENSOR_INTERVAL_MS = 30 * 1000UL;
@@ -146,6 +146,9 @@ void applySettingsChanges();
 void applyClaudeUsage(const ClaudeUsage& usage);
 void applyNowPlaying(const NowPlaying& song);
 void fillSettingsPage();
+
+// FIRST_SETUP=1: the first start after the upload only turns the device off
+bool startOff = false;
 
 // ---------- Setup ----------
 
@@ -279,10 +282,25 @@ void initTouch() {
 }
 
 void initWiFi() {
-    SettingsStore::load(settings);
+    // Name for the router (DHCP): routers that put their devices in DNS make
+    // http://desk.lan work. mDNS (SetupPortal) adds http://desk.local.
+    // Must be set before the Wi-Fi starts.
+    WiFi.setHostname("desk");
+
+    bool justCleared = SettingsStore::load(settings);
     applyWidgets();
     strlcpy(appData.city, settings.cityName.c_str(), sizeof(appData.city));
     appData.githubTokenSet = settings.githubToken.length() > 0;
+
+    // FIRST_SETUP=1 upload: start turned off, like a new device in its box
+    // (saves power until it is used). Touching the button turns it on and
+    // the setup below comes up.
+    if (justCleared) {
+        Serial.println("FIRST_SETUP: turning off, touch the button for the first setup");
+        startOff = true;
+        ui.turnOffNow();
+        return;
+    }
 
     // First start (or after a reset): no home Wi-Fi yet, show the setup page
     if (!settings.hasWifi()) {
@@ -536,7 +554,7 @@ void updateSetup() {
             startSetup();  // Press on the Settings screen
             return;
         }
-        // Settings pages on the home Wi-Fi (http://desk.local)
+        // Settings pages on the home Wi-Fi (http://desk.lan)
         if (WiFi.status() == WL_CONNECTED && !portal.lanRunning()) {
             portal.startLan(settings);
         }
@@ -646,7 +664,7 @@ void readSensor() {
 void updateDisplay() {
     static bool started = false;
     if (!started) {
-        if (!appData.timeValid && !appData.setupActive && millis() < FIRST_DRAW_DELAY_MS) {
+        if (!appData.timeValid && !appData.setupActive && !startOff && millis() < FIRST_DRAW_DELAY_MS) {
             return;
         }
         started = true;
@@ -970,7 +988,7 @@ void applyPrices(const DownloadJob& job) {
     }
 }
 
-// City search on the settings page (desk.local): the page asks again until
+// City search on the settings page (desk.lan): the page asks again until
 // the answer is there, so the web server never waits for OpenWeatherMap
 void updateCitySearch() {
     String query;

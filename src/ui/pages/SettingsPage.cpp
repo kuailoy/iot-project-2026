@@ -51,7 +51,7 @@ void SettingsPage::draw(Adafruit_GFX& gfx, const AppData& data) {
     drawText(gfx, TEXT_X, 176, "Settings are on your phone", FONT_BODY);
     drawText(gfx, TEXT_X, 204, "Widgets, weather city, calendar, Wi-Fi:", FONT_SMALL);
 
-    drawText(gfx, TEXT_X, 252, "http://desk.local", FONT_TEMP);
+    drawText(gfx, TEXT_X, 252, "http://desk.lan", FONT_TEMP);
     snprintf(text, sizeof(text), "or http://%s", data.deviceIp);
     drawText(gfx, TEXT_X, 284, text, FONT_SMALL_BOLD);
 

@@ -43,6 +43,10 @@ public:
     // can stop everything now, E-Ink keeps the image without power
     bool readyToPowerOff() const;
 
+    // Show the "turned off" page (without a time) and power off, as after
+    // a touch hold. Used when a FIRST_SETUP=1 upload starts (main.cpp).
+    void turnOffNow();
+
     // Call from updateDisplay(), does nothing if no redraw is needed.
     // Starts the E-Ink update and returns; while the panel is busy, new input
     // is collected and the newest state is drawn when it is free again.

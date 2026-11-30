@@ -24,7 +24,7 @@
 // page waits for slow work: Wi-Fi scans run in the background and the city
 // search in main.cpp's download task, while the page shows a spinner.
 //
-// All other settings are on the home Wi-Fi at http://desk.local (or the
+// All other settings are on the home Wi-Fi at http://desk.lan (or the
 // device's IP), see startLan(): widgets of the second home page, weather
 // city, calendar link, and changing the Wi-Fi (falls back to the old one).
 //
@@ -50,7 +50,7 @@ public:
     // Stop the setup Wi-Fi. The home Wi-Fi stays connected if it is.
     void end();
 
-    // Serve the settings pages on the home Wi-Fi (http://desk.local).
+    // Serve the settings pages on the home Wi-Fi (http://desk.lan).
     // Call once connected; does nothing while the setup Wi-Fi is on.
     void startLan(Settings& settings);
     bool lanRunning() const { return lanOn; }
