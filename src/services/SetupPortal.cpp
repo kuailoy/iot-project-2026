@@ -760,7 +760,7 @@ const char* const PAGE_SUMMARIES[PAGE_KIND_COUNT] = {
     "Clock, weather, indoor, next event",
     "Your events by day or week",
     "Spot price, today and tomorrow",
-    "What YouTube Music plays",
+    "What YouTube Music or Spotify plays",
     "Focus timer",
 };
 const char* const PAGE_DESCRIPTIONS[PAGE_KIND_COUNT] = {

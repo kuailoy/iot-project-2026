@@ -186,7 +186,7 @@ only the numbers to the display (`POST /claude`). Setup: `tools/desk-extension/R
 
 **Electricity widget**: the spot price now and whether it is cheap; bigger sizes add the day's chart and the cheapest 3 hours.
 
-**Now playing widget** and the **Music** page (menu → Music): what YouTube Music plays in your browser (title, artist, album, cover),
+**Now playing widget** and the **Music** page (menu → Music): what YouTube Music or Spotify's web player plays in your browser (title, artist, album, cover),
 sent by the same Chrome extension (`POST /music`). Setup: `tools/desk-extension/README.md`.
 The Music page also shows the album cover, dithered to black and white by the extension (`POST /cover`, 200 × 200);
 the Now playing widget shows it smaller in the M, L and W sizes (S has no room).

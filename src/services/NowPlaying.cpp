@@ -57,6 +57,8 @@ bool parseNowPlaying(const char* json, NowPlaying& out) {
     toPlainText(doc["artist"] | "", out.artist, sizeof(out.artist));
     toPlainText(doc["album"] | "", out.album, sizeof(out.album));
     out.playing = doc["playing"];
+    const char* source = doc["source"] | "youtube";
+    out.source = strcmp(source, "spotify") == 0 ? MUSIC_SPOTIFY : MUSIC_YOUTUBE;
     out.position = seconds(doc["position"]);
     out.duration = seconds(doc["duration"]);
     if (out.duration > 0 && out.position > out.duration) {

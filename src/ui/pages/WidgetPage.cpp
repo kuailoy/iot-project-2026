@@ -755,7 +755,7 @@ static void drawMusic(Adafruit_GFX& gfx, const Box& b, const AppData& data) {
     if (b.h >= 200) {
         // Large: cover (or note) and source on top, then the song over the full width
         drawArt(gfx, b.x + PAD, b.y + 44, 104, data);
-        drawText(gfx, b.x + PAD + 124, b.y + 88, "YouTube Music", FONT_SMALL_BOLD);
+        drawText(gfx, b.x + PAD + 124, b.y + 88, MusicData::sourceName(data), FONT_SMALL_BOLD);
         drawText(gfx, b.x + PAD + 124, b.y + 114, data.musicPlaying ? "Playing" : "Paused", FONT_BODY);
         bool big = measureText(gfx, data.musicTitle, FONT_TEMP) <= innerW;
         drawFitted(gfx, b.x + PAD, b.y + 184, data.musicTitle, innerW, big ? FONT_TEMP : FONT_BODY);

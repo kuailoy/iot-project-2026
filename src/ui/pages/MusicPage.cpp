@@ -14,7 +14,7 @@ constexpr int16_t ART_Y = 116;       // Square with the cover, or the note
 constexpr int16_t ART_SIZE = MUSIC_COVER_SIZE;
 constexpr int16_t TEXT_X = 294;
 constexpr int16_t TEXT_W = RIGHT - TEXT_X;
-constexpr int16_t ROW_LINE_Y = 338;  // Line above "LAST PLAYED" / "YOUTUBE MUSIC"
+constexpr int16_t ROW_LINE_Y = 338;  // Line above "LAST PLAYED" / the source
 
 static void drawDashedSquare(Adafruit_GFX& gfx, int16_t x, int16_t y, int16_t size) {
     for (int16_t d = 0; d < size; d += 14) {
@@ -53,12 +53,12 @@ static void drawNothing(Adafruit_GFX& gfx, const AppData& data) {
     drawText(gfx, TEXT_X, 138, "NOTHING PLAYING", FONT_SMALL);
     drawText(gfx, TEXT_X, 188, "The room is quiet", FONT_TEMP);
     if (data.musicValid) {
-        drawText(gfx, TEXT_X, 230, "Play something in YouTube Music", FONT_SMALL_BOLD);
-        drawText(gfx, TEXT_X, 256, "in Chrome and it will show up here.", FONT_SMALL_BOLD);
+        drawText(gfx, TEXT_X, 230, "Play something in YouTube Music or", FONT_SMALL_BOLD);
+        drawText(gfx, TEXT_X, 256, "Spotify in Chrome, it shows up here.", FONT_SMALL_BOLD);
     } else {
         drawText(gfx, TEXT_X, 230, "Add the browser extension from", FONT_SMALL_BOLD);
         drawText(gfx, TEXT_X, 256, "tools/desk-extension, then", FONT_SMALL_BOLD);
-        drawText(gfx, TEXT_X, 282, "play something in YouTube Music.", FONT_SMALL_BOLD);
+        drawText(gfx, TEXT_X, 282, "play YouTube Music or Spotify.", FONT_SMALL_BOLD);
     }
 }
 
@@ -99,6 +99,10 @@ void MusicPage::draw(Adafruit_GFX& gfx, const AppData& data) {
                        : !data.musicValid       ? "Waiting for the extension"
                        : !data.musicOpen        ? "Tab closed"
                                                 : "Not connected";  // Browser closed or asleep
-    drawTextRight(gfx, RIGHT, 360, "YOUTUBE MUSIC", FONT_SMALL_BOLD);
+    // Where it plays; before any song came, both are possible
+    const char* source = !data.musicValid                      ? "BROWSER"
+                       : data.musicSource == MUSIC_SPOTIFY     ? "SPOTIFY"
+                                                               : "YOUTUBE MUSIC";
+    drawTextRight(gfx, RIGHT, 360, source, FONT_SMALL_BOLD);
     drawTextRight(gfx, RIGHT, 388, status, FONT_BODY);
 }

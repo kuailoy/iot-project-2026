@@ -1,7 +1,7 @@
 // Sends two things from this browser to the desk display:
 //  - Claude plan usage, read from claude.ai where you are logged in, every few minutes (POST /claude):
 //      {"session": 54, "session_resets": "...", "weekly": 29, "weekly_resets": "..."}
-//  - what YouTube Music plays (content.js tells us), on every change (POST /music):
+//  - what YouTube Music or Spotify's web player plays (content.js tells us), on every change (POST /music):
 //      {"title": "...", "artist": "...", "album": "...", "playing": true, "position": 102, "duration": 218}
 // Only these values leave the browser, and only to the display. Your claude.ai
 // cookies never leave the browser.
@@ -200,6 +200,7 @@ async function sendSong(song) {
     playing: !!song.playing,
     position: Math.max(0, Math.round(song.position || 0)),
     duration: Math.max(0, Math.round(song.duration || 0)),
+    source: song.source === "spotify" ? "spotify" : "youtube",
   };
   const key = JSON.stringify([body.title, body.artist, song.art || ""]);
   const { coverSent = {} } = await chrome.storage.session.get("coverSent");
@@ -231,7 +232,24 @@ async function sendSong(song) {
   }
 }
 
-// The YouTube Music tab was closed: tell the display right away
+// Only one music tab is shown (e.g. YouTube Music and Spotify both open): the
+// one that plays. Another tab takes over when it starts playing, or when the
+// shown one has nothing any more; a paused tab never pushes out the shown one,
+// so two open tabs don't take turns on the display.
+async function fromShownTab(tabId, song) {
+  const { tabId: shown } = await chrome.storage.session.get("tabId");
+  if (shown !== undefined && shown !== tabId && !song.playing) {
+    return false;
+  }
+  if (song.title) {
+    await chrome.storage.session.set({ tabId });
+  } else {
+    await chrome.storage.session.remove("tabId");  // Nothing here any more: free for another tab
+  }
+  return true;
+}
+
+// The shown music tab was closed: tell the display right away
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   const { tabId: musicTab } = await chrome.storage.session.get("tabId");
   if (tabId === musicTab) {
@@ -244,10 +262,12 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 
 chrome.runtime.onMessage.addListener((message, sender) => {
   if (message && message.type === "song") {
-    if (sender.tab) {
-      chrome.storage.session.set({ tabId: sender.tab.id });
+    const song = message.song;
+    if (!sender.tab) {
+      sendSong(song);
+    } else {
+      fromShownTab(sender.tab.id, song).then((shown) => shown && sendSong(song));
     }
-    sendSong(message.song);
   } else if (message === "claude") {
     sendClaude();
   } else if (message === "find") {

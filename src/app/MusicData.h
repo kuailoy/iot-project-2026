@@ -18,6 +18,11 @@ inline bool active(const AppData& data) {
            data.epoch - data.musicUpdated <= MUSIC_STALE_S;
 }
 
+// "YouTube Music" / "Spotify": where the (last) song plays
+inline const char* sourceName(const AppData& data) {
+    return data.musicSource == MUSIC_SPOTIFY ? "Spotify" : "YouTube Music";
+}
+
 // The cover that came belongs to the current song
 inline bool hasCover(const AppData& data) {
     return data.musicCoverValid && strcmp(data.musicCoverTitle, data.musicTitle) == 0 &&

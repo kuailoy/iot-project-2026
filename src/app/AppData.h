@@ -55,6 +55,9 @@ struct WidgetGrid {
 // Modules (time, weather, sensor, calendar) write here,
 // UI pages only read. Each group has a "valid" flag so the
 // UI can show "--" until real data has arrived.
+// Where the song plays (the browser tab the extension reads)
+enum MusicSource : uint8_t { MUSIC_YOUTUBE, MUSIC_SPOTIFY };
+
 // Album cover on the Music page: a square of this many pixels (NowPlaying.h)
 constexpr int MUSIC_COVER_SIZE = 200;
 constexpr int MUSIC_COVER_BYTES = MUSIC_COVER_SIZE * MUSIC_COVER_SIZE / 8;
@@ -127,6 +130,7 @@ struct AppData {
     bool musicValid = false;       // A message came at least once
     bool musicOpen = false;        // The YouTube Music tab is open (false: closed, last song kept)
     bool musicPlaying = false;     // false = paused
+    uint8_t musicSource = MUSIC_YOUTUBE;  // MusicSource: where it plays
     char musicTitle[64] = "";
     char musicArtist[48] = "";
     char musicAlbum[48] = "";

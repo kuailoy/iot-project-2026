@@ -551,6 +551,7 @@ static void playSong(AppData& data, const char* json, long ago) {
     data.musicValid = true;
     data.musicOpen = song.title[0] != '\0';
     data.musicPlaying = song.playing;
+    data.musicSource = song.source;
     strcpy(data.musicTitle, song.title);
     strcpy(data.musicArtist, song.artist);
     strcpy(data.musicAlbum, song.album);
@@ -642,6 +643,11 @@ static void checkNowPlaying(AppData data) {
 
     check(!parseNowPlaying("{\"artist\":\"x\"}", song), "a message without title or state is refused");
     check(!parseNowPlaying("not json", song), "not JSON is refused");
+    check(parseNowPlaying("{\"title\":\"x\",\"playing\":true,\"source\":\"spotify\"}", song) &&
+              song.source == MUSIC_SPOTIFY,
+          "a Spotify song is marked as Spotify");
+    check(parseNowPlaying("{\"title\":\"x\",\"playing\":true}", song) && song.source == MUSIC_YOUTUBE,
+          "no source (older extension): YouTube Music");
     check(parseNowPlaying("{\"title\":\"Beyonc\xC3\xA9\",\"playing\":false}", song) &&
               strcmp(song.title, "Beyonce") == 0,
           "what the extension didn't make plain is converted here");
@@ -723,6 +729,16 @@ static void saveMusicPages(GFXcanvas1& canvas, const AppData& source) {
     canvas.fillScreen(COLOR_BG);
     widgets.draw(canvas, data);
     savePbm(canvas, "out/home2-music-cover.pbm");
+
+    // From Spotify's web player
+    data.musicSource = MUSIC_SPOTIFY;
+    canvas.fillScreen(COLOR_BG);
+    page.draw(canvas, data);
+    savePbm(canvas, "out/music-spotify.pbm");
+    canvas.fillScreen(COLOR_BG);
+    widgets.draw(canvas, data);
+    savePbm(canvas, "out/home2-music-spotify.pbm");
+    data.musicSource = MUSIC_YOUTUBE;
     data.musicCoverValid = false;
     setWidgets(data, "music:L,music:M,music:S,music:W");
     canvas.fillScreen(COLOR_BG);

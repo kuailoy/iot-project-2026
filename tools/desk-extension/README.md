@@ -3,7 +3,7 @@
 One Chrome extension that sends two things from your browser to the desk display:
 
 - **Claude usage** (Pro/Max: 5-hour session and weekly limit), for the **Claude** widget.
-- **Now playing**: what YouTube Music plays, for the **Music** page (menu → Music) and the **Now playing** widget.
+- **Now playing**: what YouTube Music or Spotify plays in the browser, for the **Music** page (menu → Music) and the **Now playing** widget.
 
 ## Install (Chrome, Edge, Brave)
 
@@ -50,17 +50,22 @@ The display shows "x min ago" on the widget when no numbers came for 30 minutes
 
 ## Now playing
 
-The extension reads the song in the music.youtube.com tab and sends only these values to the display
+The extension reads the song in the music.youtube.com or open.spotify.com tab and sends only these values to the display
 (`POST /music`):
 
 ```json
-{"title": "Fourth of July", "artist": "Sufjan Stevens", "album": "Carrie & Lowell", "playing": true, "position": 102, "duration": 218}
+{"title": "Fourth of July", "artist": "Sufjan Stevens", "album": "Carrie & Lowell", "playing": true, "position": 102, "duration": 218, "source": "youtube"}
 ```
 
 It sends when the song or play/pause changes, and every 15 seconds while the tab is open.
 The display moves the progress bar on by itself and redraws at most once a minute (E-Ink);
 the song, artist and play/pause show right away. Without a message for a minute (browser closed),
 the display shows "Nothing playing" with the last song.
+
+**Spotify** works the same way, but only with the web player in the browser (open.spotify.com); the Spotify app
+on the computer or phone can't be read by a browser extension. The display shows "Spotify" instead of
+"YouTube Music". If both tabs are open, the display shows the one that plays; a paused tab doesn't push out
+the shown one.
 
 The display's fonts only have plain letters, so titles are converted first: accents are dropped
 ("Beyoncé" → "Beyonce"), Cyrillic is written in Latin letters ("Океан Ельзи" → "Okean Elzy"),
@@ -76,7 +81,7 @@ scales it to 200 × 200 and dithers it (Atkinson). Only these 5000 bytes go to t
 
 The display answers `/music` with `{"cover": false}` when it has no cover for the song (e.g. it restarted);
 the extension then sends it again (at most once a minute). The cover picture comes from YouTube Music's servers
-(`lh3.googleusercontent.com`, `i.ytimg.com`), which is why the extension asks for access to them.
+(`lh3.googleusercontent.com`, `i.ytimg.com`) and Spotify's (`*.scdn.co`, `*.spotifycdn.com`), which is why the extension asks for access to them.
 
 Playback controls from the display (play/pause, next) are not supported yet.
 
@@ -86,7 +91,7 @@ Playback controls from the display (play/pause, next) are not supported yet.
 - `background.js`: reads claude.ai and sends both kinds of messages to the display.
 - `cover.js`: turns the album cover into the display's black and white 200 × 200 picture.
 - `discover.js`: finds the display on the network.
-- `content.js`: runs inside music.youtube.com and reads the song.
+- `content.js`: runs inside music.youtube.com and open.spotify.com and reads the song.
 - `options.html`, `options.js`: the extension's window.
 
 ## When it stops working

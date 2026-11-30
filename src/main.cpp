@@ -471,7 +471,7 @@ void applyClaudeUsage(const ClaudeUsage& usage) {
     }
 }
 
-// What YouTube Music plays, from the browser extension. It sends every 15 s,
+// What YouTube Music or Spotify plays, from the browser extension. It sends every 15 s,
 // but the screen is only redrawn when something it shows changes: the song,
 // play/pause, or the tab opening or closing. The time into the song moves
 // on by itself (MusicData.h) and shows at the next minute's redraw.
@@ -479,6 +479,7 @@ void applyNowPlaying(const NowPlaying& song) {
     bool open = song.title[0] != '\0';
     bool wasActive = MusicData::active(appData);
     bool changed = !appData.musicValid || open != appData.musicOpen || song.playing != appData.musicPlaying ||
+                   (open && song.source != appData.musicSource) ||
                    (open && (strcmp(song.title, appData.musicTitle) != 0 ||
                              strcmp(song.artist, appData.musicArtist) != 0 ||
                              strcmp(song.album, appData.musicAlbum) != 0));
@@ -487,6 +488,7 @@ void applyNowPlaying(const NowPlaying& song) {
     appData.musicOpen = open;
     appData.musicPlaying = open && song.playing;
     if (open) {  // A closed tab keeps the last song, for "last played"
+        appData.musicSource = song.source;
         strlcpy(appData.musicTitle, song.title, sizeof(appData.musicTitle));
         strlcpy(appData.musicArtist, song.artist, sizeof(appData.musicArtist));
         strlcpy(appData.musicAlbum, song.album, sizeof(appData.musicAlbum));
