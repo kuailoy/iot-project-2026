@@ -137,7 +137,8 @@ The default list is Home and one widget page.
 On the settings page the pages are a numbered list, in the order the touch button shows them:
 - Tap a page to open it; the arrows on the open page move it up or down in the list.
 - **Add page** offers a widget page and the dedicated pages that aren't in the list yet.
-- **Remove this page** takes the open page out; one page always stays.
+- **Remove page** (red, next to the open page's name) takes it out right away; **Undo** brings it back until the next
+  change. One page always stays.
 - A dedicated page only shows what it does, its layout is fixed.
 - A widget page shows a preview: drag widgets to reorder them, or tap one to resize it, move it, remove it or send it
   to another widget page. **+ Add widget** opens the list of widgets.
