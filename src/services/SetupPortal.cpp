@@ -104,6 +104,36 @@ private:
     std::function<void()> handleFn;
 };
 
+// Sees every request first and takes none: it tells when someone uses the
+// pages. Messages from the browser extension don't count, or music playing
+// would keep the Wi-Fi from saving power all day.
+class PageUseHandler : public RequestHandler {
+public:
+    explicit PageUseHandler(std::function<void()> used) : usedFn(used) {}
+    bool canHandle(HTTPMethod, String uri) override {
+        if (uri != "/claude" && uri != "/music" && uri != "/cover" && uri != "/hello") {
+            usedFn();
+        }
+        return false;
+    }
+
+private:
+    std::function<void()> usedFn;
+};
+
+// A real request comes right after the connection opens, well within this
+const unsigned long SILENT_CONNECTION_MS = 1000;
+
+void PortalServer::handleClient() {
+    if (_currentStatus == HC_WAIT_READ && !_currentClient.available() &&
+        millis() - _statusChange > SILENT_CONNECTION_MS) {
+        _currentClient.stop();
+        _currentClient = WiFiClient();
+        _currentStatus = HC_NONE;
+    }
+    WebServer::handleClient();
+}
+
 // ---------- Start / stop ----------
 
 volatile uint8_t SetupPortal::lastDisconnectReason = 0;
@@ -153,6 +183,7 @@ void SetupPortal::begin(Settings& s) {
         server.stop();
         MDNS.end();
         lanOn = false;
+        awake = false;  // The setup Wi-Fi turns power saving off, end() back on
     }
 
     uint8_t mac[6];
@@ -192,6 +223,8 @@ void SetupPortal::addRoutes() {
     static const char* headers[] = {"Origin", "Content-Type"};
     server.collectHeaders(headers, 2);
 
+    // Before every route, so it sees every request
+    server.addHandler(new PageUseHandler([this]() { pageUsedAt = millis(); }));
     server.on("/", HTTP_GET, [this]() { handleRoot(); });
     server.on("/style.css", HTTP_GET, [this]() { handleStyle(); });
     server.on("/save", HTTP_POST, [this]() { handleSave(); });
@@ -339,10 +372,27 @@ String SetupPortal::statusText() const {
 
 // ---------- Loop ----------
 
+// Power saving off from the first page request until the pages rest for a
+// while. The first request is still slow; the rest of the visit is quick.
+void SetupPortal::keepAwake() {
+    const unsigned long AWAKE_MS = 120000;
+    bool used = pageUsedAt != 0 && millis() - pageUsedAt < AWAKE_MS;
+    if (used && !awake) {
+        WiFi.setSleep(false);
+        awake = true;
+        Serial.println("Settings page in use: Wi-Fi power saving off");
+    } else if (!used && awake) {
+        WiFi.setSleep(true);
+        awake = false;
+        Serial.println("Settings page idle: Wi-Fi power saving on");
+    }
+}
+
 void SetupPortal::loop() {
     if (state == State::OFF) {
         if (lanOn) {
             server.handleClient();  // Settings pages on the home Wi-Fi
+            keepAwake();
             pollScan();
             loopSwitch();
         }
@@ -876,7 +926,9 @@ const char* const PAGE_DESCRIPTIONS[PAGE_KIND_COUNT] = {
 
 // Phone-side editor: a numbered list of the pages in the device's order
 // (tap one to open it, arrows move it, "Add page" offers what isn't in the
-// list yet), and the open page below. A widget page shows a preview in the
+// list yet), and the open page below. "Remove page" sits next to the open
+// page's name and removes it at once: an Undo bar replaces a confirm dialog,
+// and it goes away with the next change. A widget page shows a preview in the
 // device's proportions: drag to reorder, tap to select, size / move /
 // remove / other page buttons; the widget catalog opens on "+ Add widget".
 // G holds every page: a dedicated page has f (its code), a widget page w
@@ -884,7 +936,7 @@ const char* const PAGE_DESCRIPTIONS[PAGE_KIND_COUNT] = {
 // WidgetLayout.cpp (first free spot, row by row, 4 x 3 cells).
 const char* const EDITOR_SCRIPT = R"JS(
 var SZ={S:[1,1],M:[2,1],L:[2,2],W:[4,1]},SN={S:"Small",M:"Medium",L:"Large",W:"Wide"};
-var G=read(CUR),cur=0,L=[],sel=-1,dirty=false,adding=false,catalog=false;
+var G=read(CUR),cur=0,L=[],sel=-1,dirty=false,adding=false,catalog=false,gone=null;
 function $(i){return document.getElementById(i)}
 function name(c){for(var i=0;i<CAT.length;i++)if(CAT[i][0]==c)return CAT[i][1];return""}
 function fix(c){for(var i=0;i<FIX.length;i++)if(FIX[i][0]==c)return FIX[i];return null}
@@ -918,11 +970,14 @@ function list(){var c=$("list");c.innerHTML="";
  var p=G[cur];$("pname").textContent=(cur+1)+". "+title(p);$("cnt").textContent=p.f?"":L.length+" of 12";
  $("edit").style.display=p.f?"none":"";$("fixd").style.display=p.f?"":"none";
  if(p.f)$("fixd").textContent=fix(p.f)[3];
- $("pdel").disabled=G.length<2;$("cat").style.display=catalog?"":"none";$("addw").style.display=catalog?"none":""}
+ $("pdel").style.display=G.length>1?"":"none";$("undo").style.display=gone?"":"none";
+ if(gone)$("utext").textContent=(gone.p.f?fix(gone.p.f)[1]:"Widget")+" page removed";
+ $("cat").style.display=catalog?"":"none";$("addw").style.display=catalog?"none":""}
 function addPage(){if(grids()>=MAXP)return;G.push({w:[]});pick(G.length-1);adding=false;change()}
 function addFixed(c){G.push({f:c});pick(G.length-1);adding=false;change()}
-function delPage(){if(G.length<2||!confirm("Remove page "+(cur+1)+", "+title(G[cur])+"?"))return;
- G.splice(cur,1);pick(Math.min(cur,G.length-1));change()}
+function delPage(){if(G.length<2)return;gone={p:G.splice(cur,1)[0],i:cur};
+ pick(Math.min(cur,G.length-1));change(true)}
+function undo(){if(!gone)return;G.splice(gone.i,0,gone.p);pick(gone.i);change()}
 function movePage(d){var p=G.splice(cur,1)[0];G.splice(cur+d,0,p);pick(cur+d);change()}
 function moveTo(k){if(G[k].w.length>=12)return;G[k].w.push(L.splice(sel,1)[0]);sel=-1;change()}
 function others(){var c=$("mv");c.innerHTML="";
@@ -947,7 +1002,7 @@ function draw(){place();list();var s=$("scr"),o=$("out");s.innerHTML="";o.innerH
  [].forEach.call(document.querySelectorAll("[data-a]"),function(b){b.disabled=L.length>=12});
  $("addw").disabled=L.length>=12;
  var v=$("save");v.disabled=!dirty;v.textContent=dirty?"Save to display":"Saved"}
-function change(){dirty=true;draw()}
+function change(keep){if(!keep)gone=null;dirty=true;draw()}
 function size(z){L[sel].s=z;change()}
 function move(d){var w=L.splice(sel,1)[0];sel+=d;L.splice(sel,0,w);change()}
 function del(){L.splice(sel,1);sel=-1;change()}
@@ -985,7 +1040,13 @@ void SetupPortal::handleWidgets() {
     body += "<div class=card id=list></div><div class=chips id=addp></div>";
 
     // The open page
-    body += "<div class=head><span id=pname></span><span id=cnt></span></div>"
+    body += "<div class=\"toast undo\" id=undo><span id=utext></span>"
+            "<button type=button onclick=undo()>Undo</button></div>";
+    body += "<div class=head><span id=pname></span><span class=ha><span id=cnt></span>"
+            "<button type=button class=del id=pdel onclick=delPage()>"
+            "<svg width=14 height=14 viewBox=\"0 0 24 24\" fill=none stroke=currentColor stroke-width=2.2 "
+            "stroke-linecap=round stroke-linejoin=round><path d=\"M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3\"/>"
+            "</svg>Remove page</button></span></div>"
             "<p class=hint id=fixd></p>";
     body += "<div id=edit><div class=screen><div class=grid id=scr></div></div><div class=chips id=out></div>"
             "<p class=hint id=hint>Drag a widget to move it, tap it to change it.</p>";
@@ -1012,8 +1073,7 @@ void SetupPortal::handleWidgets() {
     }
     body += "</div></div>";  // End of #edit
 
-    body += "<p class=hint><button type=button class=link id=pdel onclick=delPage()>Remove this page</button></p>"
-            "<button type=button class=btn id=save onclick=save()>Saved</button>"
+    body += "<button type=button class=btn id=save onclick=save()>Saved</button>"
             "<p class=foot><a href=# onclick=\"reset();return false\">Reset to default</a></p>";
 
     // Data for the script: widget page limit, widget catalog, dedicated pages,

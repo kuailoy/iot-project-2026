@@ -34,6 +34,17 @@
 // carry a random token made at each start, so other web sites open in a
 // browser on the same network can't send them (cross-site requests), and
 // the saved calendar link (a secret address) is never sent back to a page.
+// The library's server takes one connection at a time and waits up to 5 s
+// for it to send its request. Browsers open a spare connection in advance
+// and often send nothing on it, so the real request waited behind it: pages
+// took seconds even on the home Wi-Fi. This drops a connection that stays
+// silent; the browser simply opens a new one when it needs it.
+class PortalServer : public WebServer {
+public:
+    using WebServer::WebServer;
+    void handleClient() override;
+};
+
 class SetupPortal {
 public:
     enum class State : uint8_t {
@@ -110,9 +121,16 @@ private:
     static constexpr int MAX_NETWORKS = 20;
 
     DNSServer dns;
-    WebServer server{80};
+    PortalServer server{80};
     bool routesAdded = false;
     bool lanOn = false;
+
+    // Wi-Fi power saving makes every packet wait for the radio to wake up
+    // (up to ~300 ms), and one page takes many packets. It is turned off while
+    // someone uses the pages and back on once they stop (see keepAwake()).
+    unsigned long pageUsedAt = 0;   // Last page request, 0 = none yet
+    bool awake = false;             // Power saving is off for the pages
+    void keepAwake();
     bool widgetsChanged = false;
     bool cityChanged = false;
     bool calendarChanged = false;
