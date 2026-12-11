@@ -104,6 +104,36 @@ private:
     std::function<void()> handleFn;
 };
 
+// Sees every request first and takes none: it tells when someone uses the
+// pages. Messages from the browser extension don't count, or music playing
+// would keep the Wi-Fi from saving power all day.
+class PageUseHandler : public RequestHandler {
+public:
+    explicit PageUseHandler(std::function<void()> used) : usedFn(used) {}
+    bool canHandle(HTTPMethod, String uri) override {
+        if (uri != "/claude" && uri != "/music" && uri != "/cover" && uri != "/hello") {
+            usedFn();
+        }
+        return false;
+    }
+
+private:
+    std::function<void()> usedFn;
+};
+
+// A real request comes right after the connection opens, well within this
+const unsigned long SILENT_CONNECTION_MS = 1000;
+
+void PortalServer::handleClient() {
+    if (_currentStatus == HC_WAIT_READ && !_currentClient.available() &&
+        millis() - _statusChange > SILENT_CONNECTION_MS) {
+        _currentClient.stop();
+        _currentClient = WiFiClient();
+        _currentStatus = HC_NONE;
+    }
+    WebServer::handleClient();
+}
+
 // ---------- Start / stop ----------
 
 volatile uint8_t SetupPortal::lastDisconnectReason = 0;
@@ -153,6 +183,7 @@ void SetupPortal::begin(Settings& s) {
         server.stop();
         MDNS.end();
         lanOn = false;
+        awake = false;  // The setup Wi-Fi turns power saving off, end() back on
     }
 
     uint8_t mac[6];
@@ -192,6 +223,8 @@ void SetupPortal::addRoutes() {
     static const char* headers[] = {"Origin", "Content-Type"};
     server.collectHeaders(headers, 2);
 
+    // Before every route, so it sees every request
+    server.addHandler(new PageUseHandler([this]() { pageUsedAt = millis(); }));
     server.on("/", HTTP_GET, [this]() { handleRoot(); });
     server.on("/style.css", HTTP_GET, [this]() { handleStyle(); });
     server.on("/save", HTTP_POST, [this]() { handleSave(); });
@@ -339,10 +372,27 @@ String SetupPortal::statusText() const {
 
 // ---------- Loop ----------
 
+// Power saving off from the first page request until the pages rest for a
+// while. The first request is still slow; the rest of the visit is quick.
+void SetupPortal::keepAwake() {
+    const unsigned long AWAKE_MS = 120000;
+    bool used = pageUsedAt != 0 && millis() - pageUsedAt < AWAKE_MS;
+    if (used && !awake) {
+        WiFi.setSleep(false);
+        awake = true;
+        Serial.println("Settings page in use: Wi-Fi power saving off");
+    } else if (!used && awake) {
+        WiFi.setSleep(true);
+        awake = false;
+        Serial.println("Settings page idle: Wi-Fi power saving on");
+    }
+}
+
 void SetupPortal::loop() {
     if (state == State::OFF) {
         if (lanOn) {
             server.handleClient();  // Settings pages on the home Wi-Fi
+            keepAwake();
             pollScan();
             loopSwitch();
         }
